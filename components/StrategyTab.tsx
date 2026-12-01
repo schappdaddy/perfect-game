@@ -6,6 +6,7 @@ import { DependencyLayer, DepHandle, createDependency, deleteDependency, depKey 
 import { StrategyReport } from './StrategyReport'
 import { WT_LABEL, WT_COLOR, WORK_TYPE_KEYS, workTypeOfProject, capacityShare, CLOSED_STATUSES, isBug, isClosed } from './WorkTypes'
 import { exportStrategiesPptx } from './StrategyPptx'
+import { useKeyDates, KeyDateLines, KeyDateFlags, KeyDateForm, fmtKeyDate } from './KeyDates'
 import { StrategyBudgetPanel, StaffingSection, computeAllocation, slotted, overlapsFor, SLOTS, SHARED_TEAM } from './StrategyBudget'
 
 // ── Strategy roadmap ─────────────────────────────────────────────────────────
@@ -62,6 +63,7 @@ const TEMPLATE={
 
 export default function StrategyTab({projects:mainProjects,setProjects,strategies,setStrategies,tracks,setTracks,goals,setGoals,deps:allDeps,setDeps,people,teams,onOpenProject,openAssistant,items=[],epics:mainEpics=[],setEpics,strategyItems=[],setStrategyItems,roles=[],projectRoles=[],setProjectRoles,strategyRoles=[],setStrategyRoles}:any){
   const allTeams=useTeams()
+  const kdApi=useKeyDates() // shared key dates (flagship opening…) and this app's initiative links
   // The promoted strategy (the most recently promoted): the one the rest of the app uses
   const liveId=(strategies as any[]).filter((x:any)=>x.promoted_at).sort((x:any,y:any)=>String(y.promoted_at).localeCompare(String(x.promoted_at)))[0]?.id||null
   const [pptPick,setPptPick]=useState<Set<string>|null>(null) // strategies to put in the PowerPoint (dialog open when set) // delivery teams, incl. proposed ones (Strategy settings › Teams)
@@ -277,6 +279,7 @@ export default function StrategyTab({projects:mainProjects,setProjects,strategie
     const{data:ndr}=nd.length?await supabase.from('work_dependencies').insert(nd).select():{data:[]}
     setStrategies((prev:any[])=>[...prev,ns]);setTracks((prev:any[])=>[...prev,...newTracks]);setGoals((prev:any[])=>[...prev,...newGoals])
     setStrategyItems((prev:any[])=>[...prev,...(nr||[])]);setDeps((prev:any[])=>[...prev,...(ndr||[])])
+    await kdApi.copyLinks(strategy.id,ns.id)
     pickStrategy(ns.id)
   }
   async function resetToMain(){
@@ -540,6 +543,16 @@ export default function StrategyTab({projects:mainProjects,setProjects,strategie
     if(a?.e&&b?.s&&b.s<=a.e)issues.push({kind:'dep',id:sel,text:`${keyName(to)} starts ${fmtDate(b.s)}, before ${keyName(from)} finishes ${fmtDate(a.e)}.`})
     else if(a?.open&&b?.s)issues.push({kind:'dep',id:sel,text:`${keyName(to)} depends on ${keyName(from)}, which has no end date.`})
   }
+  // Key dates: an initiative that drives toward one should finish by then
+  const sLinks=kdApi.links.filter(l=>l.strategy_id===strategy.id)
+  const kdById=new Map(kdApi.keyDates.map(k=>[k.id,k]))
+  const linksOf=(pid:string)=>sLinks.filter(l=>l.project_id===pid&&kdById.has(l.key_date_id))
+  for(const l of sLinks){
+    const p=shown.get(l.project_id),k=kdById.get(l.key_date_id)
+    if(!p||!k)continue
+    if(p.ongoing||!p.end_date)issues.push({kind:'keydate',id:p.id,text:`${p.name} drives toward ${k.name} (${fmtKeyDate(k.date)}) but has no end date.`})
+    else if(p.end_date>k.date)issues.push({kind:'keydate',id:p.id,text:`${p.name} finishes ${fmtDate(p.end_date)}, after ${k.name} (${fmtKeyDate(k.date)}).`})
+  }
   for(const p of shown.values()){
     if(p.ongoing||!p.end_date)continue
     if(freeze.includes(parts(p.end_date).m))issues.push({kind:'freeze',id:p.id,text:`${p.name} goes live ${fmtMonth(p.end_date)}, inside the code freeze.`})
@@ -778,6 +791,9 @@ export default function StrategyTab({projects:mainProjects,setProjects,strategie
   shown.forEach(p=>{counts[state(p)]++;if(workType(p)!=='new')counts.sustain++})
   const today=todayISO()
   const todayX=today>=winStart&&today<=winEnd?posStart(today):null
+  const kdX=(iso:string)=>iso>=winStart&&iso<=winEnd?posStart(iso):null
+  const selKd=typeof selId==='string'&&selId.startsWith('kd:')?kdApi.keyDates.find(k=>'kd:'+k.id===selId)||null:null
+  const sidePinned=!!sel||!!selEpic||selId==='__new'||selId==='__kdnew'||!!selKd // something is open in the side panel
 
   // ── Render ────────────────────────────────────────────────────────────────
   const cellLabel={position:'sticky' as const,left:0,zIndex:3,width:LABEL_W,minWidth:LABEL_W,flexShrink:0,background:'#0D1B2A',borderRight:'1px solid #243447',boxSizing:'border-box' as const}
@@ -859,7 +875,7 @@ export default function StrategyTab({projects:mainProjects,setProjects,strategie
                 <button onClick={()=>setPptPick(null)} style={{background:'none',border:'1px solid #243447',borderRadius:6,color:'#7A8FA6',fontSize:12,padding:'7px 14px',cursor:'pointer'}}>Cancel</button>
                 <button disabled={!pptPick.size||exporting} onClick={async()=>{
                     const pick=(strategies as any[]).filter((x:any)=>pptPick.has(x.id));setPptPick(null);setExporting(true)
-                    try{await exportStrategiesPptx({strategies:pick,projects:mainProjects,strategyItems,tracks,goals,deps:allDeps,strategyRoles,projectRoles,people,roles,teams})}
+                    try{await exportStrategiesPptx({strategies:pick,projects:mainProjects,strategyItems,tracks,goals,deps:allDeps,strategyRoles,projectRoles,people,roles,teams,keyDates:kdApi.keyDates,keyDateLinks:kdApi.links})}
                     catch(err:any){alert('Failed to build the PowerPoint: '+(err?.message||err))}
                     finally{setExporting(false)}
                   }} style={{background:'#C8973A',border:'none',borderRadius:6,color:'#0D1B2A',fontSize:12,fontWeight:800,padding:'7px 16px',cursor:'pointer',opacity:pptPick.size?1:0.5}}>⬇ Download ({pptPick.size})</button>
@@ -898,6 +914,16 @@ export default function StrategyTab({projects:mainProjects,setProjects,strategie
                   return <div key={qt.fy+'-'+qt.q} style={{width:3*MONTH_W,flexShrink:0,textAlign:'center' as const,padding:'3px 0',fontSize:10,color:'#7A8FA6',borderRight:'1px solid '+(qt.q===4?'#3A4A5E':'#243447'),background:frozen?'rgba(255,255,255,0.05)':'transparent'}}>Q{qt.q}</div>
                 })}
               </div>
+              {/* Key dates: shared milestones (flagship opening…), drawn as a line down the timeline */}
+              <div style={{display:'flex',borderTop:'1px solid #243447'}}>
+                <div style={{...cellLabel,background:'#162436',zIndex:6,padding:'0 8px 0 12px',fontSize:10,color:'#B07CE0',letterSpacing:1,fontWeight:700,display:'flex',alignItems:'center',gap:6,height:22}}>
+                  <span style={{flex:1}}>◆ KEY DATES</span>
+                  <button onClick={()=>{setPref('sideHidden',false);setSelId('__kdnew')}} title="Add a key date, e.g. a store opening" style={{background:'none',border:'1px solid #3A4A5E',borderRadius:4,color:'#B07CE0',fontSize:10,fontWeight:700,padding:'1px 6px',cursor:'pointer'}}>+ Add</button>
+                </div>
+                <div style={{width:TW,position:'relative',height:22}}>
+                  <KeyDateFlags keyDates={kdApi.keyDates} x={kdX} height={22} selected={selKd?.id} onClick={k=>{setPref('sideHidden',false);setSelId('kd:'+k.id)}}/>
+                </div>
+              </div>
             </div>
 
             {/* Body */}
@@ -915,6 +941,10 @@ export default function StrategyTab({projects:mainProjects,setProjects,strategie
                 })}
                 {todayX!=null&&<div title={`Today, ${fmtDate(today)}`} style={{position:'absolute',left:todayX,top:0,bottom:0,width:2,background:'#C8973A',opacity:0.7}}/>}
               </div>
+              {/* Key-date lines: behind the rows, like today's line, so the sticky names stay readable */}
+              <div style={{position:'absolute',left:LABEL_W,top:0,width:TW,height:bodyH,pointerEvents:'none',zIndex:0}}>
+                <KeyDateLines keyDates={kdApi.keyDates} x={kdX} highlight={selKd?.id}/>
+              </div>
 
               {rows.map((r,ri)=>{
                 if(r.kind==='track')return(
@@ -928,7 +958,7 @@ export default function StrategyTab({projects:mainProjects,setProjects,strategie
                       {r.closed&&<span style={{fontSize:10,fontWeight:700,opacity:0.7}}>· {r.count} initiative{r.count!==1?'s':''}</span>}
                       {r.track.description&&<span style={{fontSize:11,fontWeight:600,letterSpacing:0,marginLeft:14,opacity:0.85}}>{r.track.description}</span>}
                     </div>
-                    <div style={{width:TW,background:r.track.color}}/>
+                    <div style={{width:TW,background:r.track.color,position:'relative'}}><KeyDateLines keyDates={kdApi.keyDates} x={kdX} highlight={selKd?.id}/></div>
                   </div>
                 )
                 if(r.kind==='goals')return(
@@ -1073,6 +1103,20 @@ export default function StrategyTab({projects:mainProjects,setProjects,strategie
                           {!drag&&<DepHandle k={depKey('project',p.id)}/>}
                         </div>
                       )}
+                      {ex&&linksOf(p.id).map(l=>{
+                        // Dashed connector from the bar's end to the key date it drives toward; red when it ends after it
+                        const k=kdById.get(l.key_date_id)!,kx=kdX(k.date)
+                        const endX=ex.open?null:ex.x1,late=ex.open||(!!p.end_date&&p.end_date>k.date)
+                        if(kx==null)return null
+                        const a=endX==null?kx:Math.min(endX,kx),b=endX==null?kx:Math.max(endX,kx)
+                        return(
+                          <Fragment key={l.id}>
+                            {b>a&&<div style={{position:'absolute',left:a,width:b-a,top:r.h-5,height:0,borderTop:`2px dashed ${late?'#E74C3C':k.color}`,opacity:0.85,pointerEvents:'none',zIndex:2}}/>}
+                            <span title={`Drives toward ${k.name} · ${fmtKeyDate(k.date)}${late?' (finishes after it)':''}`}
+                              style={{position:'absolute',left:kx-5,top:r.h-11,fontSize:10,lineHeight:1,color:late?'#E74C3C':k.color,zIndex:2,pointerEvents:'auto',cursor:'default',filter:`drop-shadow(0 0 2px #0D1B2A)`}}>◆</span>
+                          </Fragment>
+                        )
+                      })}
                       {ex&&staffLabel.has(p.id)&&!(drag?.id===p.id)&&(
                         <span title={staffLabel.get(p.id)} style={{position:'absolute',top:7,left:ex.open?ex.x0+8:ex.x1+16,maxWidth:ex.open?Math.max(60,ex.x1-ex.x0-16):undefined,fontSize:9.5,
                           color:ex.open?'#0D1B2A':'#7A8FA6',whiteSpace:'nowrap' as const,overflow:'hidden',textOverflow:'ellipsis',pointerEvents:'none',zIndex:2}}>{staffLabel.get(p.id)}</span>
@@ -1099,13 +1143,15 @@ export default function StrategyTab({projects:mainProjects,setProjects,strategie
             {view.showStories&&<Legend swatch={{border:`1px dashed ${STORY}`,height:6,borderRadius:3}} label="Story by release month (no dates)"/>}
             <Legend swatch={{borderTop:`2px solid ${GROUP}`,borderLeft:`2px solid ${GROUP}`,borderRight:`2px solid ${GROUP}`,height:6}} label="Group: runs at the same time"/>
             <Legend swatch={{background:'rgba(255,255,255,0.12)'}} label={`Code freeze (${freeze.map(m=>MONTHS[m-1]).join(', ')||'none'})`}/>
+            <Legend swatch={{width:3,height:12,background:'#B07CE0',borderRadius:0,boxShadow:'0 0 4px #B07CE0'}} label="Key date"/>
+            <Legend swatch={{height:0,borderTop:'2px dashed #B07CE0',borderRadius:0}} label="Drives toward a key date (red: finishes after it)"/>
             <span>Drag the dot at a bar&apos;s end onto another bar to add a dependency, and click a line to remove it.</span>
             <span>Drag a bar to move it, or drag its ends to change its start or end. Bars snap to whole {view.snap==='quarter'?'quarters':'months'}.</span>
           </div>
         </div>
 
         {/* Side panel: can be hidden to give the roadmap the full width. A selected initiative or epic still opens it. */}
-        {view.sideHidden&&!narrow&&!sel&&!selEpic&&selId!=='__new'?(
+        {view.sideHidden&&!narrow&&!sidePinned?(
           <div style={{width:30,flexShrink:0,borderLeft:'1px solid #243447',background:'#0F1C2B',display:'flex',flexDirection:'column',alignItems:'center',paddingTop:6,gap:10}}>
             <button onClick={()=>setPref('sideHidden',false)} title="Show the side panel" style={{...HDR_BTN,color:'#C8973A',fontSize:14}}>«</button>
             <div onClick={()=>setPref('sideHidden',false)} title="Show the side panel" style={{writingMode:'vertical-rl',cursor:'pointer',fontSize:11,fontWeight:700,letterSpacing:1,color:'#7A8FA6'}}>
@@ -1113,14 +1159,31 @@ export default function StrategyTab({projects:mainProjects,setProjects,strategie
             </div>
           </div>
         ):(
-        <div style={{width:narrow?'100%':(!sel&&!selEpic&&selId!=='__new'&&view.sideTab==='budget'?440:320),maxHeight:narrow?'45%':'none',flexShrink:0,borderLeft:narrow?'none':'1px solid #243447',borderTop:narrow?'1px solid #243447':'none',background:'#0F1C2B',overflowY:'auto'}}>
+        <div style={{width:narrow?'100%':(!sidePinned&&view.sideTab==='budget'?440:320),maxHeight:narrow?'45%':'none',flexShrink:0,borderLeft:narrow?'none':'1px solid #243447',borderTop:narrow?'1px solid #243447':'none',background:'#0F1C2B',overflowY:'auto'}}>
           {selId==='__new'?(
             <NewStrategy onCreate={async(t:any)=>{await createStrategy(t);setSelId(null)}} onCancel={()=>setSelId(null)}/>
+          ):selId==='__kdnew'?(
+            <div>
+              <div style={{...SECTION,flexDirection:'row',alignItems:'center',background:'#162436'}}>
+                <div style={{flex:1,fontSize:14,fontWeight:700,color:'#F4F6F8'}}>◆ New key date</div>
+                <button onClick={()=>setSelId(null)} style={{background:'none',border:'none',color:'#7A8FA6',fontSize:20,cursor:'pointer'}}>×</button>
+              </div>
+              <div style={SECTION}>
+                <div style={{fontSize:11,color:'#7A8FA6',lineHeight:1.4}}>A company milestone, like a store opening. It shows on every strategy and the main Roadmap. Link the initiatives that drive toward it to get warned when one would finish late.</div>
+                <KeyDateForm onSave={async f=>{const k=await kdApi.addKeyDate(f);setSelId(k?'kd:'+k.id:null)}} onCancel={()=>setSelId(null)}/>
+              </div>
+            </div>
+          ):selKd?(
+            <KeyDatePanel key={selKd.id} k={selKd} links={sLinks.filter(l=>l.key_date_id===selKd.id)} projects={[...shown.values()]} projById={projById}
+              onSave={(f:any)=>kdApi.updKeyDate(selKd.id,{name:f.name.trim(),date:f.date,color:f.color,note:f.note.trim()||null})}
+              onDelete={()=>{if(confirm(`Delete the key date "${selKd.name}"?\n\nIt's removed from every strategy and the main Roadmap, with its links.`)){kdApi.delKeyDate(selKd.id);setSelId(null)}}}
+              onLink={(pid:string)=>kdApi.linkKeyDate(selKd.id,pid,strategy.id)} onUnlink={kdApi.unlinkKeyDate} onOpen={(pid:string)=>setSelId(pid)} onClose={()=>setSelId(null)}/>
           ):selEpic?(
             <EpicSidePanel key={selEpic.id} epic={selEpic} project={projById(selEpic.project_id)} items={items} base={epicBase(selEpic)} updEpic={updEpic} onClose={()=>setSelId(null)}
               onOpenProject={onOpenProject}/>
           ):sel?(
-            <ProjectPanel p={sel} state={state(sel)} tracks={sTracks} groups={[...new Set(live.map(x=>x.group_name).filter(Boolean))].sort()} projects={live} deps={deps} shown={shown} issues={issues.filter(i=>i.id===sel.id)}
+            <ProjectPanel keyDates={kdApi.keyDates} kdLinks={linksOf(sel.id)} onLinkKd={(kid:string)=>kdApi.linkKeyDate(kid,sel.id,strategy.id)} onUnlinkKd={kdApi.unlinkKeyDate} onOpenKd={(kid:string)=>setSelId('kd:'+kid)}
+              p={sel} state={state(sel)} tracks={sTracks} groups={[...new Set(live.map(x=>x.group_name).filter(Boolean))].sort()} projects={live} deps={deps} shown={shown} issues={issues.filter(i=>i.id===sel.id)}
               updProject={updProject} addDep={addDep} removeDep={removeDep} keyName={keyName} onClose={()=>setSelId(null)} onOpenProject={onOpenProject}
               staffing={<StaffingSection key={sel.id} project={sel} team={sel.team} teams={teams} rows={rosterOf(sel.id)} custom={!!rowOf('project',sel.id)?.roster_custom}
                 people={people} roles={roles} fys={fys} cost={(budgetEntries as any[]).find((x:any)=>x.p.id===sel.id)?.cost}
@@ -1135,7 +1198,7 @@ export default function StrategyTab({projects:mainProjects,setProjects,strategie
               {!narrow&&<button onClick={()=>setPref('sideHidden',true)} title="Hide the side panel" style={{background:'transparent',border:'none',borderBottom:'2px solid transparent',color:'#7A8FA6',padding:'0 10px',fontSize:14,cursor:'pointer'}}>»</button>}
             </div>
             {view.sideTab==='budget'?<StrategyBudgetPanel entries={budgetEntries} fys={fys} scope={view.budgetScope} setScope={(v:string)=>setPref('budgetScope',v)} onOpen={(id:any)=>setSelId(id)}/>:
-            <SettingsPanel strategy={strategy} tracks={sTracks} projects={live} teams={teams} issues={issues} setSelId={setSelId} duplicateStrategy={duplicateStrategy} resetToMain={resetToMain}
+            <SettingsPanel keyDates={kdApi.keyDates} kdLinkCount={(kid:string)=>sLinks.filter(l=>l.key_date_id===kid&&shown.has(l.project_id)).length} strategy={strategy} tracks={sTracks} projects={live} teams={teams} issues={issues} setSelId={setSelId} duplicateStrategy={duplicateStrategy} resetToMain={resetToMain}
               updStrategy={updStrategy} deleteStrategy={deleteStrategy} addTrack={addTrack} updTrack={updTrack} moveTrack={moveTrack} deleteTrack={deleteTrack}
               updProject={updProject} createProject={createProject}/>}
           </>)}
@@ -1179,7 +1242,7 @@ function GroupField({p,groups,projects,updProject}:any){
   )
 }
 
-function ProjectPanel({p,state,tracks,groups=[],projects,deps,shown,issues,updProject,addDep,removeDep,keyName,onClose,onOpenProject,staffing}:any){
+function ProjectPanel({keyDates=[],kdLinks=[],onLinkKd,onUnlinkKd,onOpenKd,p,state,tracks,groups=[],projects,deps,shown,issues,updProject,addDep,removeDep,keyName,onClose,onOpenProject,staffing}:any){
   const me='project:'+p.id
   const waitsOn=deps.filter((d:any)=>`${d.blocked_type}:${d.blocked_id}`===me)
   const blocks=deps.filter((d:any)=>`${d.blocker_type}:${d.blocker_id}`===me)
@@ -1217,6 +1280,28 @@ function ProjectPanel({p,state,tracks,groups=[],projects,deps,shown,issues,updPr
         <div style={{fontSize:10,color:'#7A8FA6'}}>Sustain is tech debt, system stabilization and enhancements to existing things. Sustain and SaaS deliverables count toward the sustain share.</div>
       </div>
       {staffing}
+      <div style={SECTION}>
+        <div style={{...H,color:'#B07CE0'}}>◆ DRIVES TOWARD</div>
+        {kdLinks.map((l:any)=>{
+          const k=keyDates.find((x:any)=>x.id===l.key_date_id)
+          if(!k)return null
+          const late=p.ongoing||!p.end_date||p.end_date>k.date
+          return(
+            <div key={l.id} style={{display:'flex',alignItems:'center',gap:6,fontSize:12}}>
+              <span style={{color:k.color}}>◆</span>
+              <span onClick={()=>onOpenKd(k.id)} style={{flex:1,color:'#F4F6F8',cursor:'pointer',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap' as const}}>{k.name}</span>
+              <span style={{fontSize:10,color:late?'#E74C3C':'#7A8FA6',whiteSpace:'nowrap' as const}} title={late?'Finishes after this date':'Finishes in time'}>{fmtKeyDate(k.date)}</span>
+              <button onClick={()=>onUnlinkKd(l)} title="Unlink" style={{background:'none',border:'none',color:'#7A8FA6',cursor:'pointer',fontSize:13}}>×</button>
+            </div>
+          )
+        })}
+        {keyDates.some((k:any)=>!kdLinks.some((l:any)=>l.key_date_id===k.id))?(
+          <select value="" onChange={e=>e.target.value&&onLinkKd(e.target.value)} style={INPUT}>
+            <option value="">+ Link a key date…</option>
+            {keyDates.filter((k:any)=>!kdLinks.some((l:any)=>l.key_date_id===k.id)).map((k:any)=><option key={k.id} value={k.id}>{k.name} · {fmtKeyDate(k.date)}</option>)}
+          </select>
+        ):keyDates.length===0&&<div style={{fontSize:11,color:'#7A8FA6'}}>No key dates yet. Add one from the ◆ KEY DATES row above the roadmap.</div>}
+      </div>
       <div style={SECTION}>
         <div style={H}>TRACK</div>
         <select value={tracks.some((t:any)=>t.id===p.track_id)?p.track_id:''} onChange={e=>updProject(p.id,{track_id:e.target.value||null})} style={INPUT}>
@@ -1304,7 +1389,53 @@ function EpicSidePanel({epic,project,items,base,updEpic,onClose,onOpenProject}:a
   )
 }
 
-function SettingsPanel({strategy,tracks,projects,teams,issues,setSelId,updStrategy,deleteStrategy,addTrack,updTrack,moveTrack,deleteTrack,updProject,createProject,duplicateStrategy,resetToMain}:any){
+// A key date's details: edit it, and link this strategy's initiatives that drive toward it
+function KeyDatePanel({k,links,projects,projById,onSave,onDelete,onLink,onUnlink,onOpen,onClose}:any){
+  const linked=new Set(links.map((l:any)=>l.project_id))
+  const addable=projects.filter((p:any)=>!linked.has(p.id)).sort((a:any,b:any)=>a.name.localeCompare(b.name))
+  return(
+    <div>
+      <div style={{...SECTION,flexDirection:'row',alignItems:'center',background:'#162436'}}>
+        <div style={{flex:1,minWidth:0}}>
+          <div style={{fontSize:14,fontWeight:700,color:'#F4F6F8'}}><span style={{color:k.color}}>◆</span> {k.name}</div>
+          <div style={{fontSize:11,color:'#7A8FA6'}}>Key date · {fmtKeyDate(k.date)} · shown on every strategy</div>
+        </div>
+        <button onClick={onClose} style={{background:'none',border:'none',color:'#7A8FA6',fontSize:20,cursor:'pointer'}}>×</button>
+      </div>
+      <div style={SECTION}>
+        <div style={H}>DRIVEN BY (THIS STRATEGY)</div>
+        {links.length===0&&<div style={{fontSize:11,color:'#7A8FA6'}}>Link the initiatives working toward this date. Any that would finish after it show under To check.</div>}
+        {links.map((l:any)=>{
+          const p=projById(l.project_id)
+          if(!p)return null
+          const late=p.ongoing||!p.end_date||p.end_date>k.date
+          return(
+            <div key={l.id} style={{display:'flex',alignItems:'center',gap:6,fontSize:12}}>
+              <span onClick={()=>onOpen(p.id)} style={{flex:1,color:'#F4F6F8',cursor:'pointer',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap' as const}}>{p.name}</span>
+              <span style={{fontSize:10,color:late?'#E74C3C':'#27AE60',whiteSpace:'nowrap' as const}}>{p.end_date&&!p.ongoing?`ends ${fmtKeyDate(p.end_date)}`:'no end date'}</span>
+              <button onClick={()=>onUnlink(l)} title="Unlink" style={{background:'none',border:'none',color:'#7A8FA6',cursor:'pointer',fontSize:13}}>×</button>
+            </div>
+          )
+        })}
+        {addable.length>0&&(
+          <select value="" onChange={e=>e.target.value&&onLink(e.target.value)} style={INPUT}>
+            <option value="">+ Link an initiative…</option>
+            {addable.map((p:any)=><option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        )}
+      </div>
+      <div style={SECTION}>
+        <div style={H}>DETAILS</div>
+        <KeyDateForm initial={k} saveLabel="Save" onSave={onSave}/>
+      </div>
+      <div style={SECTION}>
+        <button onClick={onDelete} style={{background:'transparent',color:'#E74C3C',border:'1px solid rgba(231,76,60,0.4)',borderRadius:5,padding:'6px 0',fontSize:12,cursor:'pointer'}}>Delete key date</button>
+      </div>
+    </div>
+  )
+}
+
+function SettingsPanel({keyDates=[],kdLinkCount,strategy,tracks,projects,teams,issues,setSelId,updStrategy,deleteStrategy,addTrack,updTrack,moveTrack,deleteTrack,updProject,createProject,duplicateStrategy,resetToMain}:any){
   const [name,setName]=useState(strategy.name)
   const [newTrack,setNewTrack]=useState('')
   const [addPid,setAddPid]=useState('')
@@ -1320,11 +1451,26 @@ function SettingsPanel({strategy,tracks,projects,teams,issues,setSelId,updStrate
           <div style={{...H,color:'#E74C3C'}}>TO CHECK ({issues.length})</div>
           {issues.map((i:any,ix:number)=>(
             <div key={ix} onClick={()=>i.id&&setSelId(i.id)} style={{fontSize:11,color:'#E8A79E',cursor:i.id?'pointer':'default',lineHeight:1.4}}>
-              {i.kind==='dep'?'⛓':i.kind==='freeze'?'❄':i.kind==='staff'?'🧑':'👥'} {i.text}
+              {i.kind==='dep'?'⛓':i.kind==='freeze'?'❄':i.kind==='staff'?'🧑':i.kind==='keydate'?'◆':'👥'} {i.text}
             </div>
           ))}
         </div>
       )}
+      <div style={SECTION}>
+        <div style={{...H,display:'flex',alignItems:'center'}}><span style={{flex:1,color:'#B07CE0'}}>◆ KEY DATES</span>
+          <button onClick={()=>setSelId('__kdnew')} style={{background:'none',border:'1px solid #3A4A5E',borderRadius:4,color:'#B07CE0',fontSize:10,fontWeight:700,padding:'1px 6px',cursor:'pointer'}}>+ Add</button></div>
+        {keyDates.length===0&&<div style={{fontSize:11,color:'#7A8FA6'}}>Company milestones, like a store opening. Shared by every strategy and the main Roadmap.</div>}
+        {keyDates.map((k:any)=>{
+          const n=kdLinkCount?kdLinkCount(k.id):0
+          return(
+            <div key={k.id} onClick={()=>setSelId('kd:'+k.id)} style={{display:'flex',alignItems:'center',gap:6,fontSize:12,color:'#F4F6F8',cursor:'pointer'}}>
+              <span style={{color:k.color}}>◆</span>
+              <span style={{flex:1,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap' as const}}>{k.name}</span>
+              <span style={{fontSize:10,color:'#7A8FA6',whiteSpace:'nowrap' as const}}>{fmtKeyDate(k.date)}{n?` · ${n} linked`:''}</span>
+            </div>
+          )
+        })}
+      </div>
       <div style={SECTION}>
         <div style={H}>STRATEGY</div>
         <input value={name} onChange={e=>setName(e.target.value)} onBlur={()=>name.trim()&&name!==strategy.name&&updStrategy({name:name.trim()})} style={INPUT}/>

@@ -19,6 +19,7 @@ import { FullPlanButton } from './FullPlanExport'
 import TeamPrep from './TeamPrep'
 import { ReadinessPips } from './Readiness'
 import { TaskPanel, NotesEditor, NotesToolbar, WeekNotes, NoteMentions } from './DeskNotebook'
+import { useKeyDates, KeyDateLines, KeyDateFlags } from './KeyDates'
 
 const T = {
   navy:'#0D1B2A',navyMid:'#162436',navyLt:'#1E3048',
@@ -3364,6 +3365,7 @@ const sorted=items.filter(i=>!isItemDone(i)).sort((a,b)=>{
 // ── ROADMAP ───────────────────────────────────────────────────────────────
 function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,tasks=[],setTasks,sprints=[],itemAssignments=[],projectRoles=[],people=[],roles=[],onOpenProject,deps=[],setDeps,releases=[],setReleases,epics=[],setEpics,strategies=[],tracks=[],trackGoals=[],strategyItems=[]}:{strategies?:any[],tracks?:any[],trackGoals?:any[],strategyItems?:any[],items:any[],projects:any[],setItems:any,setProjects:any,milestones:any[],setMilestones?:any,tasks?:any[],setTasks?:any,sprints?:any[],itemAssignments?:any[],projectRoles?:any[],people?:any[],roles?:any[],onOpenProject?:(p:any)=>void,deps?:any[],setDeps?:any,releases?:any[],setReleases?:any,epics?:any[],setEpics?:any}) {
   const [showSprints,setShowSprints]=useState(false)
+  const {keyDates}=useKeyDates() // shared key dates (store openings…), managed on the Strategy tab
   const [showReleases,setShowReleasesState]=useState<boolean>(()=>{try{return localStorage.getItem('pg_rm_releases')!=='0'}catch{return true}})
   const setShowReleases=(v:boolean)=>{setShowReleasesState(v);try{localStorage.setItem('pg_rm_releases',v?'1':'0')}catch{}}
   const [relPopover,setRelPopover]=useState<any>(null) // month key of the clicked release
@@ -3730,6 +3732,8 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
   function pct(dateStr){return(new Date(dateStr+'T12:00:00').getTime()-totalStart.getTime())/totalMs*TOTAL_W}
   function barPx(s,e){return Math.max(2,(new Date(e+'T12:00:00').getTime()-totalStart.getTime())/totalMs*TOTAL_W-pct(s))}
   function todayPx(){return Math.max(0,Math.min(TOTAL_W,(today.getTime()-totalStart.getTime())/totalMs*TOTAL_W))}
+  const isoLocal=(d:Date)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
+  const kdPx=(iso:string)=>iso>=isoLocal(totalStart)&&iso<=isoLocal(totalEnd)?pct(iso):null
   // Restore scroll position to the same DATE after a zoom/view change — without this,
   // switching Week→Month (or moving the zoom slider) silently jumps back to the very
   // start of the timeline instead of staying where you were looking.
@@ -4146,6 +4150,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
             ))}
           </span>
           <span style={{display:'flex',alignItems:'center',gap:3}}><span style={{width:2,height:10,background:'#E74C3C',display:'inline-block'}}/> Today</span>
+          {keyDates.length>0&&<span title="Company key dates, managed on the Strategy tab" style={{display:'flex',alignItems:'center',gap:3}}><span style={{color:'#B07CE0'}}>◆</span> Key date</span>}
         </div>}
         </>}
       </div>
@@ -4365,6 +4370,10 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
                 )
               })}
 
+              {/* Key dates: a line down the roadmap, and a flag that hangs under the header without
+                  shifting the rows (they line up with the name column on the left) */}
+              <div style={{position:'absolute',inset:0,pointerEvents:'none',zIndex:2}}><KeyDateLines keyDates={keyDates} x={kdPx}/></div>
+
               {/* Header */}
               <div style={{display:'flex',position:'sticky',top:0,zIndex:10,background:'#162436',borderBottom:'1px solid #243447',height:36}}>
                 {cols.map(col=>(
@@ -4425,6 +4434,12 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
               )}
               {relMgr&&setReleases&&<ReleasesManager releases={releases} setReleases={setReleases} onClose={()=>setRelMgr(false)}
                 counts={(k:string)=>[...items,...projects,...(epics as any[])].filter((x:any)=>x.release_month===k).length}/>}
+
+              {keyDates.length>0&&(
+                <div style={{position:'sticky' as const,top:36+(showSprints&&sprintBands.length>0?24:0)+(showReleases&&relMarks.length>0?REL_H:0),zIndex:9,height:0}}>
+                  <div style={{position:'absolute',left:0,top:2,width:TOTAL_W,height:20}}><KeyDateFlags keyDates={keyDates} x={kdPx} height={20}/></div>
+                </div>
+              )}
 
               {/* Project groups */}
               {groups.map((group:any,gi:number)=>withBand(group,gi,'bars',()=>{
