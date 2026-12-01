@@ -7,6 +7,7 @@ import { StrategyReport } from './StrategyReport'
 import { WT_LABEL, WT_COLOR, WORK_TYPE_KEYS, workTypeOfProject, capacityShare, CLOSED_STATUSES, isBug, isClosed } from './WorkTypes'
 import { exportStrategiesPptx } from './StrategyPptx'
 import { useKeyDates, KeyDateLines, KeyDateFlags, KeyDateForm, fmtKeyDate } from './KeyDates'
+import { LOCK_CLR, pastScopeLock, fmtMonthKey } from './Releases'
 import { StrategyBudgetPanel, StaffingSection, computeAllocation, slotted, overlapsFor, SLOTS, SHARED_TEAM } from './StrategyBudget'
 
 // ── Strategy roadmap ─────────────────────────────────────────────────────────
@@ -61,7 +62,7 @@ const TEMPLATE={
   ],
 }
 
-export default function StrategyTab({projects:mainProjects,setProjects,strategies,setStrategies,tracks,setTracks,goals,setGoals,deps:allDeps,setDeps,people,teams,onOpenProject,openAssistant,items=[],epics:mainEpics=[],setEpics,strategyItems=[],setStrategyItems,roles=[],projectRoles=[],setProjectRoles,strategyRoles=[],setStrategyRoles}:any){
+export default function StrategyTab({releases=[],projects:mainProjects,setProjects,strategies,setStrategies,tracks,setTracks,goals,setGoals,deps:allDeps,setDeps,people,teams,onOpenProject,openAssistant,items=[],epics:mainEpics=[],setEpics,strategyItems=[],setStrategyItems,roles=[],projectRoles=[],setProjectRoles,strategyRoles=[],setStrategyRoles}:any){
   const allTeams=useTeams()
   const kdApi=useKeyDates() // shared key dates (flagship opening…) and this app's initiative links
   // The promoted strategy (the most recently promoted): the one the rest of the app uses
@@ -504,7 +505,25 @@ export default function StrategyTab({projects:mainProjects,setProjects,strategie
   // starts land on the 1st, ends on the last day, and a moved bar keeps its length rounded
   // to whole periods. Fiscal quarters (Apr–Jun, Jul–Sep, Oct–Dec, Jan–Mar) line up with
   // calendar quarters, so quarter boundaries are month indexes divisible by 3.
+  // Release scope locks: bar ends snap to them when dragged near (about a week either side)
+  const lockRels=(releases as any[]).filter((r:any)=>!r.no_release&&r.scope_lock_date)
+  const lockDates:string[]=lockRels.map((r:any)=>r.scope_lock_date)
   function shiftDates(s0:string,e0:string|null,d:any){
+    const r0=gridShift(s0,e0,d)
+    if(!e0||(d.mode!=='end'&&d.mode!=='move')||!lockDates.length)return r0
+    const sPos=(iso:string)=>{const{y,m,d:dd}=parts(iso);return y*12+m-1+(dd-1)/daysIn(y,m)}
+    const ePos=(iso:string)=>{const{y,m,d:dd}=parts(iso);return y*12+m-1+dd/daysIn(y,m)}
+    const raw=ePos(e0)+d.dxm
+    let best:string|null=null,bd=0.3
+    for(const L of lockDates){const dd=Math.abs(ePos(L)-raw);if(dd<bd){bd=dd;best=L}}
+    if(!best)return r0
+    if(d.mode==='end')return ePos(best)>sPos(s0)?{s:s0,e:best,lock:true}:r0
+    // Moving: keep the length, with the end on the lock
+    const sp=sPos(s0)+(ePos(best)-ePos(e0)),abs=Math.floor(sp),y=Math.floor(abs/12),m=abs%12+1
+    const day=Math.min(daysIn(y,m),Math.floor((sp-abs)*daysIn(y,m)+1e-6)+1)
+    return{s:`${y}-${String(m).padStart(2,'0')}-${String(day).padStart(2,'0')}`,e:best,lock:true}
+  }
+  function gridShift(s0:string,e0:string|null,d:any):{s:string,e:string|null,lock?:boolean}{
     const step=d.unit==='quarter'?3:1
     const snap=(x:number)=>Math.round(x/step)*step
     const sPos=(iso:string)=>{const{y,m,d:dd}=parts(iso);return y*12+m-1+(dd-1)/daysIn(y,m)}
@@ -552,6 +571,17 @@ export default function StrategyTab({projects:mainProjects,setProjects,strategie
     if(!p||!k)continue
     if(p.ongoing||!p.end_date)issues.push({kind:'keydate',id:p.id,text:`${p.name} drives toward ${k.name} (${fmtKeyDate(k.date)}) but has no end date.`})
     else if(p.end_date>k.date)issues.push({kind:'keydate',id:p.id,text:`${p.name} finishes ${fmtDate(p.end_date)}, after ${k.name} (${fmtKeyDate(k.date)}).`})
+  }
+  // Scope lock: work tagged to a release that's planned to end after the release's scope lock
+  const lockOfItem=(i:any)=>i.release_month||(i.epic_id?(epics as any[]).find(e=>e.id===i.epic_id)?.release_month:null)
+  for(const p of shown.values()){
+    if(isClosed(p))continue
+    const L=!p.ongoing&&pastScopeLock(releases,p.release_month,p.end_date)
+    if(L)issues.push({kind:'lock',id:p.id,text:`${p.name} ends ${fmtDate(p.end_date)}, after the ${fmtMonthKey(p.release_month)} release's scope lock (${fmtDate(L)}).`})
+    for(const e of projectEpics(p)){
+      const b=epicBase(e),EL=b&&pastScopeLock(releases,e.release_month,b.e)
+      if(EL)issues.push({kind:'lock',id:'epic:'+e.id,text:`Epic ${e.name} (${p.name}) ends ${fmtDate(b!.e)}, after the ${fmtMonthKey(e.release_month)} release's scope lock (${fmtDate(EL)}).`})
+    }
   }
   for(const p of shown.values()){
     if(p.ongoing||!p.end_date)continue
@@ -792,6 +822,17 @@ export default function StrategyTab({projects:mainProjects,setProjects,strategie
   const today=todayISO()
   const todayX=today>=winStart&&today<=winEnd?posStart(today):null
   const kdX=(iso:string)=>iso>=winStart&&iso<=winEnd?posStart(iso):null
+  const LockLines=()=><>{lockRels.map((rl:any)=>{const x=kdX(rl.scope_lock_date);return x==null?null:<div key={rl.month} style={{position:'absolute',left:x,top:0,bottom:0,borderLeft:`2px dashed ${LOCK_CLR}`,opacity:0.55,pointerEvents:'none'}}/>})}</>
+  // A bar planned past its release's scope lock: a red dashed run from the lock to its end, and a 🔒 at the lock
+  const pastLockMark=(k:string|null|undefined,end:string|null|undefined,x1:number,top:number,name:string)=>{
+    const L=pastScopeLock(releases,k,end),lx=L?kdX(L):null
+    if(!L||lx==null||x1<=lx)return null
+    return(<>
+      <div style={{position:'absolute',left:lx,width:x1-lx,top,borderTop:'2px dashed #E74C3C',pointerEvents:'none',zIndex:2}}/>
+      <span title={`${name} ends ${fmtDate(end!)}, after the ${fmtMonthKey(k!)} release's scope lock (${fmtDate(L)}). Get it Ready to Release by then, or move it to the next release.`}
+        style={{position:'absolute',left:lx,top:top-6,transform:'translateX(-50%)',fontSize:8.5,lineHeight:'12px',padding:'0 3px',borderRadius:6,background:'#E74C3C',color:'#fff',fontWeight:800,zIndex:2}}>🔒</span>
+    </>)
+  }
   const selKd=typeof selId==='string'&&selId.startsWith('kd:')?kdApi.keyDates.find(k=>'kd:'+k.id===selId)||null:null
   const sidePinned=!!sel||!!selEpic||selId==='__new'||selId==='__kdnew'||!!selKd // something is open in the side panel
 
@@ -921,6 +962,11 @@ export default function StrategyTab({projects:mainProjects,setProjects,strategie
                   <button onClick={()=>{setPref('sideHidden',false);setSelId('__kdnew')}} title="Add a key date, e.g. a store opening" style={{background:'none',border:'1px solid #3A4A5E',borderRadius:4,color:'#B07CE0',fontSize:10,fontWeight:700,padding:'1px 6px',cursor:'pointer'}}>+ Add</button>
                 </div>
                 <div style={{width:TW,position:'relative',height:22}}>
+                  {lockRels.map((rl:any)=>({rl,x:kdX(rl.scope_lock_date)})).filter((o:any)=>o.x!=null).sort((a:any,b:any)=>a.x-b.x).map(({rl,x}:any,ix:number,arr:any[])=>{
+                    const roomy=!arr[ix+1]||arr[ix+1].x-x>44 // month label only when it won't run into the next one
+                    return(
+                    <span key={'lk'+rl.month} title={`Scope lock for the ${fmtMonthKey(rl.month)} release: ${fmtDate(rl.scope_lock_date)}. Everything tagged to it must be Ready to Release by then.`}
+                      style={{position:'absolute',left:x,top:4,transform:'translateX(-50%)',fontSize:9,fontWeight:800,color:'#0D1B2A',background:LOCK_CLR,borderRadius:7,padding:'0 4px',lineHeight:'14px',whiteSpace:'nowrap' as const,opacity:0.85}}>🔒{roomy?' '+fmtMonthKey(rl.month).slice(0,3):''}</span>)})}
                   <KeyDateFlags keyDates={kdApi.keyDates} x={kdX} height={22} selected={selKd?.id} onClick={k=>{setPref('sideHidden',false);setSelId('kd:'+k.id)}}/>
                 </div>
               </div>
@@ -944,6 +990,7 @@ export default function StrategyTab({projects:mainProjects,setProjects,strategie
               {/* Key-date lines: behind the rows, like today's line, so the sticky names stay readable */}
               <div style={{position:'absolute',left:LABEL_W,top:0,width:TW,height:bodyH,pointerEvents:'none',zIndex:0}}>
                 <KeyDateLines keyDates={kdApi.keyDates} x={kdX} highlight={selKd?.id}/>
+                <LockLines/>
               </div>
 
               {rows.map((r,ri)=>{
@@ -958,7 +1005,7 @@ export default function StrategyTab({projects:mainProjects,setProjects,strategie
                       {r.closed&&<span style={{fontSize:10,fontWeight:700,opacity:0.7}}>· {r.count} initiative{r.count!==1?'s':''}</span>}
                       {r.track.description&&<span style={{fontSize:11,fontWeight:600,letterSpacing:0,marginLeft:14,opacity:0.85}}>{r.track.description}</span>}
                     </div>
-                    <div style={{width:TW,background:r.track.color,position:'relative'}}><KeyDateLines keyDates={kdApi.keyDates} x={kdX} highlight={selKd?.id}/></div>
+                    <div style={{width:TW,background:r.track.color,position:'relative'}}><KeyDateLines keyDates={kdApi.keyDates} x={kdX} highlight={selKd?.id}/><LockLines/></div>
                   </div>
                 )
                 if(r.kind==='goals')return(
@@ -1052,6 +1099,7 @@ export default function StrategyTab({projects:mainProjects,setProjects,strategie
                             {!drag&&<DepHandle k={depKey('epic',ep.id)} size={8}/>}
                           </div>
                         )}
+                        {ex&&!done&&pastLockMark(ep.release_month,ex.e,ex.x1,17,ep.name)}
                       </div>
                     </div>
                   )
@@ -1071,6 +1119,7 @@ export default function StrategyTab({projects:mainProjects,setProjects,strategie
                         {ix&&(ix.rel
                           ?<div data-dep-key={depKey('item',it.id)} title={tip} style={{position:'absolute',left:ix.x0,width:Math.max(6,ix.x1-ix.x0),top:6,height:6,boxSizing:'border-box' as const,borderRadius:3,border:`1px dashed ${c}`,background:'transparent'}}/>
                           :<div data-dep-key={depKey('item',it.id)} title={tip} style={{position:'absolute',left:ix.x0,width:Math.max(6,ix.x1-ix.x0),top:6,height:6,borderRadius:3,background:c,opacity:0.75}}/>)}
+                        {ix&&!ix.rel&&!isClosed(it)&&pastLockMark(lockOfItem(it),ix.e,ix.x1,14,it.name)}
                       </div>
                     </div>
                   )
@@ -1103,6 +1152,7 @@ export default function StrategyTab({projects:mainProjects,setProjects,strategie
                           {!drag&&<DepHandle k={depKey('project',p.id)}/>}
                         </div>
                       )}
+                      {ex&&!ex.open&&!done&&pastLockMark(p.release_month,ex.e,ex.x1,r.h-4,p.name)}
                       {ex&&linksOf(p.id).map(l=>{
                         // Dashed connector from the bar's end to the key date it drives toward; red when it ends after it
                         const k=kdById.get(l.key_date_id)!,kx=kdX(k.date)
@@ -1143,6 +1193,8 @@ export default function StrategyTab({projects:mainProjects,setProjects,strategie
             {view.showStories&&<Legend swatch={{border:`1px dashed ${STORY}`,height:6,borderRadius:3}} label="Story by release month (no dates)"/>}
             <Legend swatch={{borderTop:`2px solid ${GROUP}`,borderLeft:`2px solid ${GROUP}`,borderRight:`2px solid ${GROUP}`,height:6}} label="Group: runs at the same time"/>
             <Legend swatch={{background:'rgba(255,255,255,0.12)'}} label={`Code freeze (${freeze.map(m=>MONTHS[m-1]).join(', ')||'none'})`}/>
+            <Legend swatch={{width:0,height:12,borderLeft:`2px dashed ${LOCK_CLR}`,borderRadius:0}} label="Release scope lock (bar ends snap to it)"/>
+            <Legend swatch={{height:0,borderTop:'2px dashed #E74C3C',borderRadius:0}} label="🔒 Ends after its release's scope lock"/>
             <Legend swatch={{width:3,height:12,background:'#B07CE0',borderRadius:0,boxShadow:'0 0 4px #B07CE0'}} label="Key date"/>
             <Legend swatch={{height:0,borderTop:'2px dashed #B07CE0',borderRadius:0}} label="Drives toward a key date (red: finishes after it)"/>
             <span>Drag the dot at a bar&apos;s end onto another bar to add a dependency, and click a line to remove it.</span>
@@ -1451,7 +1503,7 @@ function SettingsPanel({keyDates=[],kdLinkCount,strategy,tracks,projects,teams,i
           <div style={{...H,color:'#E74C3C'}}>TO CHECK ({issues.length})</div>
           {issues.map((i:any,ix:number)=>(
             <div key={ix} onClick={()=>i.id&&setSelId(i.id)} style={{fontSize:11,color:'#E8A79E',cursor:i.id?'pointer':'default',lineHeight:1.4}}>
-              {i.kind==='dep'?'⛓':i.kind==='freeze'?'❄':i.kind==='staff'?'🧑':i.kind==='keydate'?'◆':'👥'} {i.text}
+              {i.kind==='dep'?'⛓':i.kind==='freeze'?'❄':i.kind==='staff'?'🧑':i.kind==='keydate'?'◆':i.kind==='lock'?'🔒':'👥'} {i.text}
             </div>
           ))}
         </div>

@@ -13,7 +13,7 @@ import { BACKLOG_COLS, useBacklogColumns, inColumnOrder } from './BacklogColumns
 import { TagEditor, TagChips, useTags } from './Tags'
 import { IntakeBubble } from './Intake'
 import { WORK_TYPE_KEYS, WT_LABEL, WT_COLOR, WorkTag, isWorkType, workTypeOfProject, capacityShare, REQUEST_TYPES, isBug, SEVERITIES, sevOf, BugTag, CLOSED_STATUSES, isClosed, INITIATIVE_STATUSES, EPIC_STATUSES, STORY_STATUSES, STATUS_COLOR } from './WorkTypes'
-import { QuarterPlanner, ReleaseCalendar, ReleaseSelect, QuarterSelect, ReleasesManager, releaseOptions, releaseOf, releaseText, fmtMonthKey } from './Releases'
+import { QuarterPlanner, ReleaseCalendar, ReleaseSelect, QuarterSelect, ReleasesManager, releaseOptions, releaseOf, releaseText, fmtMonthKey, LOCK_CLR, scopeLockOf, pastScopeLock } from './Releases'
 import { EpicRow, EpicPanel, epicProject, epicWorkType, convertStoryToEpic, convertEpicToStory, setEpicRelease } from './BacklogEpics'
 import { FullPlanButton } from './FullPlanExport'
 import TeamPrep from './TeamPrep'
@@ -3861,11 +3861,22 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
       if(st.type==='move'){ns=shiftISO(st.origStart,d);ne=shiftISO(st.origEnd,d)}
       else if(st.type==='left'){const c=shiftISO(st.origStart,d);if(c<=st.origEnd)ns=c}
       else if(st.type==='right'){const c=shiftISO(st.origEnd,d);if(c>=st.origStart)ne=c}
-      st.delta=st.type==='move'?d:0;st.ns=ns;st.ne=ne
+      // Bar ends snap to a scope-lock line within a few pixels
+      if((st.type==='right'||st.type==='move')&&showReleases){
+        const nx=(new Date(ne+'T12:00:00').getTime()-totalStart.getTime())/totalMs*TOTAL_W
+        let best:string|null=null,bd=Math.max(6,pxPerDay*0.6)
+        for(const L of lockDatesAll){const dd=Math.abs((new Date(L+'T12:00:00').getTime()-totalStart.getTime())/totalMs*TOTAL_W-nx);if(dd<bd){bd=dd;best=L}}
+        if(best&&best!==ne&&best>=ns){
+          const shift=Math.round((new Date(best+'T12:00:00').getTime()-new Date(ne+'T12:00:00').getTime())/DAY_MS)
+          if(st.type==='move'){ns=shiftISO(ns,shift);ne=best}else ne=best
+          st.snapped=best
+        }else st.snapped=null
+      }
+      st.delta=st.type==='move'?Math.round((new Date(ns+'T12:00:00').getTime()-new Date(st.origStart+'T12:00:00').getTime())/DAY_MS):0;st.ns=ns;st.ne=ne
       // An epic dated by its stories that's only moved stays dated by them
       if(!(st.kind==='epic'&&st.derived&&st.type==='move'))apply(st.kind,st.id,{start_date:ns,end_date:ne})
       for(const f of st.followers)apply(f.kind,f.id,{start_date:shiftISO(f.s,st.delta),end_date:shiftISO(f.e,st.delta)})
-      setDragTooltip({x:e.clientX,y:e.clientY,start:ns,end:ne,count:st.followers.length})
+      setDragTooltip({x:e.clientX,y:e.clientY,start:ns,end:ne,count:st.followers.length,snapped:st.snapped})
     }
     async function onMouseUp(){
       const st:any=barDragState.current;if(!st)return
@@ -3896,7 +3907,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
     window.addEventListener('mouseup',onMouseUp)
     window.addEventListener('keydown',onKey)
     return()=>{window.removeEventListener('mousemove',onMouseMove);window.removeEventListener('mouseup',onMouseUp);window.removeEventListener('keydown',onKey)}
-  },[items,projects,epics,sprints,totalMs,TOTAL_W])
+  },[items,projects,epics,sprints,totalMs,TOTAL_W,releases,showReleases])
 
   // ── Releases on the timeline ──
   // Each row shows the release its work ships in: a 📦 marker at the release date, with a
@@ -3912,7 +3923,14 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
     const rx=dragging?relDrag.cur:pct(d),ex=workEnd&&inRange(workEnd)?pct(workEnd):null
     const early=!!workEnd&&d<workEnd,clr=early?'#E74C3C':'#5DADE2'
     const nm=MONTHS_SHORT[Number(k.split('-')[1])-1]
+    // Planned past the release's scope lock (but not past the release itself): a red 🔒 at the
+    // lock, and a red dashed run from the lock to where the work ends
+    const lock=!early&&!o.muted?pastScopeLock(releases,k,workEnd):null
+    const lx=lock&&inRange(lock)?pct(lock):null
     return(<>
+      {lx!=null&&ex!=null&&ex>lx&&<div style={{position:'absolute',top,left:lx,width:ex-lx,borderTop:'2px dashed #E74C3C',zIndex:4,pointerEvents:'none'}}/>}
+      {lx!=null&&<div title={`Ends ${workEnd}, after the ${fmtMonthKey(k)} release's scope lock (${lock}). It needs to be Ready to Release by then, or move to the next release.`}
+        style={{position:'absolute',top:top-8,left:lx,transform:'translateX(-50%)',zIndex:6,background:'rgba(231,76,60,0.18)',border:'1px solid #E74C3C',borderRadius:8,padding:'0 4px',fontSize:9,fontWeight:800,color:'#E74C3C',lineHeight:'15px',whiteSpace:'nowrap' as const}}>🔒 lock</div>}
       {ex!=null&&rx>ex+2&&<div style={{position:'absolute',top,left:ex,width:rx-ex,borderTop:`1.5px dashed ${o.muted?'rgba(93,173,226,0.45)':'rgba(93,173,226,0.8)'}`,zIndex:3,pointerEvents:'none'}}/>}
       <div title={`${o.label||'Ships in'} the ${fmtMonthKey(k)} release (${d})${early?' — before the work ends':''}${o.x?'\nDrag to another month to change the release':''}`}
         onMouseDown={o.x?(ev:any)=>{ev.preventDefault();ev.stopPropagation();setRelDrag({kind:o.kind,x:o.x,startX:ev.clientX,baseX:rx,cur:rx})}:undefined}
@@ -4005,6 +4023,13 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
       return{k,date,dated:!!r?.release_date,x:pct(date)}
     }).filter(Boolean) as any[]
   })()
+  // Scope locks of the releases in view: a teal dashed line; bar ends snap to them when dragged
+  const lockMarks=(releases as any[]).filter((r:any)=>!r.no_release&&r.scope_lock_date&&inRange(r.scope_lock_date))
+    .map((r:any)=>({k:r.month,date:r.scope_lock_date,x:pct(r.scope_lock_date)}))
+  const lockDatesAll=(releases as any[]).filter((r:any)=>!r.no_release&&r.scope_lock_date).map((r:any)=>r.scope_lock_date as string)
+  // Work planned past its release's scope lock (open work only)
+  const pastLock=[...projects.map((p:any)=>({x:p,kind:'project'})),...(epics as any[]).map((e:any)=>({x:e,kind:'epic'})),...items.map((i:any)=>({x:i,kind:'item'}))]
+    .filter(({x}:any)=>!isClosed(x)&&x.release_month&&x.end_date&&pastScopeLock(releases,x.release_month,x.end_date)&&!(relDateOf(x.release_month)<x.end_date))
   // Release chips close together (e.g. Jan 9 and Feb 1) go on a second lane instead of overlapping
   const relTagged=(k:string)=>projects.filter((p:any)=>p.release_month===k&&!isClosed(p)).length+(epics as any[]).filter((e:any)=>e.release_month===k&&!isClosed(e)).length+items.filter((i:any)=>i.release_month===k&&!isClosed(i)).length
   const relLane=(()=>{
@@ -4021,6 +4046,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
   function CfShading(){
     return(
       <>{relMarks.map((r:any)=><div key={'rel-'+r.k} style={{position:'absolute',top:0,bottom:0,left:r.x,width:0,borderLeft:`1px ${r.dated?'solid':'dashed'} rgba(93,173,226,0.45)`,zIndex:1,pointerEvents:'none'}}/>)}
+      {showReleases&&lockMarks.map((l:any)=><div key={'lock-'+l.k} style={{position:'absolute',top:0,bottom:0,left:l.x,width:0,borderLeft:`2px dashed ${LOCK_CLR}`,opacity:0.6,zIndex:1,pointerEvents:'none'}}/>)}
       {cols.map((col,ci)=>(
         <Fragment key={`sh-${col.key}`}>
           {col.isCodeFreeze&&<div style={{position:'absolute',top:0,bottom:0,left:ci*COL_W,width:COL_W,background:'rgba(192,57,43,0.07)',zIndex:0,borderLeft:'1px dashed rgba(192,57,43,0.3)',borderRight:'1px dashed rgba(192,57,43,0.3)',pointerEvents:'none'}}/>}
@@ -4142,6 +4168,8 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
         </div>}
         {!mobileR&&<button onClick={()=>setShowSettings(true)} style={{...sel,fontSize:11,padding:'4px 10px',color:'#E74C3C',border:'1px solid #E74C3C'}}>🔒 Code Freeze</button>}
         {totalViolations>0&&<div style={{background:'rgba(192,57,43,0.15)',border:'1px solid rgba(192,57,43,0.4)',borderRadius:6,padding:'4px 10px',fontSize:11,color:'#E74C3C'}}>⚠️ {totalViolations} violation{totalViolations!==1?'s':''}</div>}
+        {showReleases&&pastLock.length>0&&<div title={`Planned to end after their release's scope lock:\n${pastLock.slice(0,25).map((w:any)=>`• ${w.x.name} (${fmtMonthKey(w.x.release_month)} release, lock ${scopeLockOf(releases,w.x.release_month)}, ends ${w.x.end_date})`).join('\n')}${pastLock.length>25?`\n…and ${pastLock.length-25} more`:''}`}
+          style={{background:'rgba(192,57,43,0.15)',border:'1px solid rgba(192,57,43,0.4)',borderRadius:6,padding:'4px 10px',fontSize:11,color:'#E74C3C',cursor:'help'}}>🔒 {pastLock.length} past scope lock</div>}
         {!mobileR&&<div style={{display:'flex',gap:10,fontSize:11,marginLeft:'auto',color:'#7A8FA6',alignItems:'center'}}>
           <span style={{whiteSpace:'nowrap' as const}}>{groups.length} initiatives · {withDates.length} committed · {uncommitted.length} backlog</span>
           <span style={{display:'flex',gap:8,flexWrap:'wrap' as const,alignItems:'center',justifyContent:'flex-end',opacity:0.85}}>
@@ -4150,6 +4178,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
             ))}
           </span>
           <span style={{display:'flex',alignItems:'center',gap:3}}><span style={{width:2,height:10,background:'#E74C3C',display:'inline-block'}}/> Today</span>
+          {showReleases&&lockMarks.length>0&&<span title="Scope lock: everything in the release must be Ready to Release by this date. Bar ends snap to it." style={{display:'flex',alignItems:'center',gap:3}}><span style={{width:0,height:10,borderLeft:`2px dashed ${LOCK_CLR}`,display:'inline-block'}}/> Scope lock</span>}
           {keyDates.length>0&&<span title="Company key dates, managed on the Strategy tab" style={{display:'flex',alignItems:'center',gap:3}}><span style={{color:'#B07CE0'}}>◆</span> Key date</span>}
         </div>}
         </>}
@@ -4401,6 +4430,10 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
 
               {showReleases&&relMarks.length>0&&(
                 <div style={{position:'sticky' as const,top:showSprints&&sprintBands.length>0?60:36,zIndex:9,height:REL_H,background:'#0D1B2A',borderBottom:'1px solid #243447'}}>
+                  {lockMarks.map((l:any)=>(
+                    <div key={'lk-'+l.k} title={`Scope lock for the ${fmtMonthKey(l.k)} release: ${l.date}. Everything in it must be Ready to Release by then.`}
+                      style={{position:'absolute',left:l.x,bottom:-2,transform:'translateX(-50%)',fontSize:11,lineHeight:1,color:LOCK_CLR,zIndex:2,cursor:'help'}}>▼</div>
+                  ))}
                   {relMarks.map((r:any)=>{
                     const tagged=[...projects.filter((p:any)=>p.release_month===r.k&&!isClosed(p)).map((p:any)=>({kind:'Initiative',name:p.name})),
                       ...(epics as any[]).filter((e:any)=>e.release_month===r.k&&!isClosed(e)).map((e:any)=>({kind:'Epic',name:e.name})),
@@ -4602,6 +4635,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
             <span style={{color:'#C8973A',fontWeight:700}}>{fmtD(dragTooltip.end)}</span>
             <span style={{color:'#7A8FA6',fontSize:10,marginLeft:4}}>{Math.round((new Date(dragTooltip.end+'T12:00:00').getTime()-new Date(dragTooltip.start+'T12:00:00').getTime())/(1000*60*60*24))}d</span>
             {dragTooltip.count>0&&<span style={{color:'#E07B2A',fontSize:10}}>+ {dragTooltip.count} moving with it</span>}
+            {dragTooltip.snapped&&<span style={{color:LOCK_CLR,fontSize:10,fontWeight:700}}>🔒 on the scope lock</span>}
             <span style={{color:'#3A4A5E',fontSize:10}}>Esc to cancel</span>
           </div>
         </div>
@@ -8718,7 +8752,7 @@ useEffect(()=>{
       <div style={{flex:1,overflow:'hidden'}}>
         {activeTab==='backlog'&&<Backlog mode="list" items={sItems} setItems={setSItems} projects={sProjects} setProjects={setSProjects} space={space} ccrs={ccrs} ccrItems={ccrItems} setCcrItems={setCcrItems} epics={epics} setEpics={setEpics} sustainPct={Number(strategies[0]?.bau_pct??30)} releases={releases} setReleases={setReleases} milestones={sMilestones} setMilestones={setSMilestones}/>}
         {activeTab==='planning'&&<Backlog mode="plan" items={sItems} setItems={setSItems} projects={sProjects} setProjects={setSProjects} space={space} ccrs={ccrs} ccrItems={ccrItems} setCcrItems={setCcrItems} epics={epics} setEpics={setEpics} sustainPct={Number(strategies[0]?.bau_pct??30)} releases={releases} setReleases={setReleases} milestones={sMilestones} setMilestones={setSMilestones}/>}
-        {activeTab==='strategy'&&<StrategyTab projects={projects} setProjects={setProjects} strategies={strategies} setStrategies={setStrategies} tracks={tracks} setTracks={setTracks} goals={trackGoals} setGoals={setTrackGoals} deps={projectDeps} setDeps={setProjectDeps}
+        {activeTab==='strategy'&&<StrategyTab releases={releases} projects={projects} setProjects={setProjects} strategies={strategies} setStrategies={setStrategies} tracks={tracks} setTracks={setTracks} goals={trackGoals} setGoals={setTrackGoals} deps={projectDeps} setDeps={setProjectDeps}
           people={people} teams={TEAMS} computeCapacity={(ps:any[],prs:any[])=>capacityByMonth(ps,prs,people,roles,items.filter(inSpace))}
           strategyItems={strategyItems} setStrategyItems={setStrategyItems} roles={roles} projectRoles={projectRoles} setProjectRoles={setProjectRoles}
           strategyRoles={strategyRoles} setStrategyRoles={setStrategyRoles}
