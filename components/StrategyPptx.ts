@@ -31,12 +31,12 @@ const fitBlockFs=(text:string,w:number,h:number,base:number,min=7)=>{
 }
 const listJoin=(a:string[])=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a[a.length-1]
 
-export async function exportStrategiesPptx({strategies,projects,strategyItems,tracks,goals,deps,strategyRoles=[],projectRoles=[],people=[],roles=[],teams=[],fileName}:any){
+export async function exportStrategiesPptx({strategies,projects,strategyItems,tracks,goals,deps,strategyRoles=[],projectRoles=[],people=[],roles=[],teams=[],keyDates=[],keyDateLinks=[],fileName}:any){
   const PptxGenJS=(await import('pptxgenjs')).default
   const pptx=new PptxGenJS()
   pptx.layout='LAYOUT_WIDE' // 13.33 × 7.5 in
   for(const s of strategies){
-    const ctx={projects,strategyItems,tracks,goals,deps,teams}
+    const ctx={projects,strategyItems,tracks,goals,deps,teams,keyDates,keyDateLinks}
     drawSlide(pptx,s,ctx,'tracks')
     drawSlide(pptx,s,ctx,'teams')
     drawBudgetSlides(pptx,s,{projects,strategyItems,tracks,strategyRoles,projectRoles,people,roles,teams})
@@ -45,13 +45,13 @@ export async function exportStrategiesPptx({strategies,projects,strategyItems,tr
 }
 
 // A strategy's slides added to a deck being built elsewhere (the full-plan export)
-export function addStrategySlides(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,deps,strategyRoles=[],projectRoles=[],people=[],roles=[],teams=[]}:any,{roadmap=true,budget=true}:{roadmap?:boolean,budget?:boolean}={}){
-  const ctx={projects,strategyItems,tracks,goals,deps,teams}
+export function addStrategySlides(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,deps,strategyRoles=[],projectRoles=[],people=[],roles=[],teams=[],keyDates=[],keyDateLinks=[]}:any,{roadmap=true,budget=true}:{roadmap?:boolean,budget?:boolean}={}){
+  const ctx={projects,strategyItems,tracks,goals,deps,teams,keyDates,keyDateLinks}
   if(roadmap){drawSlide(pptx,strategy,ctx,'tracks');drawSlide(pptx,strategy,ctx,'teams')}
   if(budget)drawBudgetSlides(pptx,strategy,{projects,strategyItems,tracks,strategyRoles,projectRoles,people,roles,teams})
 }
 
-function drawSlide(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,deps,teams=[]}:any,mode:'tracks'|'teams'){
+function drawSlide(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,deps,teams=[],keyDates=[],keyDateLinks=[]}:any,mode:'tracks'|'teams'){
   const sRows=(strategyItems as any[]).filter(r=>r.strategy_id===strategy.id&&r.item_type==='project')
   const live=(projects as any[]).filter(p=>(p.space||'work')==='work').map(p=>{
     const r=sRows.find(x=>x.item_id===p.id)
@@ -109,7 +109,7 @@ function drawSlide(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,de
     for(const t of sTracks){
       rows.push({kind:'section',text:`${t.name.toUpperCase()} TRACK${t.description?': '+t.description:''}`,color:hex(t.color,'5B7A99'),style:'band'})
       if((goals as any[]).some(g=>g.track_id===t.id&&g.goal))rows.push({kind:'goals',track:t})
-      pushList(live.filter(p=>p.track_id===t.id&&visible(p)))
+      pushList(live.filter(p=>p.track_id===t.id&&!PROJECT_TERMINAL.includes(p.status)&&visible(p)))
     }
     if(ongoing.length){rows.push({kind:'section',text:`ONGOING DELIVERABLES: always supported (in the ${Number(strategy.bau_pct)||0}% BAU share)`,color:'6B7280',style:'band'});pushList(ongoing)}
   }else{
@@ -134,6 +134,12 @@ function drawSlide(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,de
   const hasGroups=rows.some(r=>r.kind==='group')
   const name=(id:any)=>(projects as any[]).find(p=>p.id===id)?.name||'?'
   const sDeps=(deps as any[]).filter(d=>d.strategy_id===strategy.id&&d.blocker_type==='project'&&d.blocked_type==='project')
+  // Key dates in the window, and this strategy's initiatives linked to each
+  const shownKds=(keyDates as any[]).filter(k=>k.date>=winStart&&k.date<=winEnd).sort((a,b)=>a.date.localeCompare(b.date))
+  const sKdLinks=(keyDateLinks as any[]).filter(l=>l.strategy_id===strategy.id)
+  const kdsOf=(pid:string)=>shownKds.filter(k=>sKdLinks.some(l=>l.key_date_id===k.id&&l.project_id===pid))
+  const kdDrivers=(kid:string)=>sKdLinks.filter(l=>l.key_date_id===kid).map(l=>live.find(p=>p.id===l.project_id)).filter(p=>p&&!PROJECT_TERMINAL.includes(p.status)).map((p:any)=>p.name)
+  const hexOf=(c:string)=>hex(c,'B07CE0')
   // Whether any dependency starts before what it waits on finishes (for the legend)
   const liveById=new Map(live.map(p=>[p.id,p]))
   const anyLate=sDeps.some(d=>{const a=liveById.get(d.blocker_id),b=liveById.get(d.blocked_id);return a&&b&&b.start_date&&!(a.end_date&&!a.ongoing&&b.start_date>a.end_date)})
@@ -193,6 +199,15 @@ function drawSlide(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,de
       const a=(fy-1)*12+3
       if(a>startAbs&&a<=endAbs)slide.addShape(pptx.ShapeType.line,{x:xAt(a),y:BODY_TOP,w:0,h:bodyBottom-BODY_TOP,line:{color:'B8BEC6',width:0.75}})
     }
+    // Key dates: a line down the body and a tag on the quarter row
+    for(const k of shownKds){
+      const x=xStart(k.date),c=hexOf(k.color)
+      slide.addShape(pptx.ShapeType.line,{x,y:HY+0.35,w:0,h:bodyBottom-HY-0.35,line:{color:c,width:2,dashType:'dash'}})
+      const t=`◆ ${k.name} · ${MONTHS[parts(k.date).m-1]} ${parts(k.date).d}`
+      const w=Math.min(2.6,0.2+t.length*0.06)
+      const tx=Math.min(x,TX+TW-w)
+      slide.addText(t,{x:tx,y:HY+0.36,w,h:0.22,fontSize:9,bold:true,color:'FFFFFF',fill:{color:c},valign:'middle',margin:[0,3,0,3]})
+    }
 
     // Body
     const yOf=new Map<string,number>(),barOf=new Map<string,{x0:number,x1:number,s:string,e:string|null}>()
@@ -238,6 +253,13 @@ function drawSlide(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,de
       const fill=proposed?PROPOSED_FILL:teamFill(p.team)
       slide.addShape(pptx.ShapeType.rect,{x:x0,y:y+rowH*0.2,w:x1-x0,h:rowH*0.6,fill:{color:fill},line:{color:proposed?ORANGE:fill,width:proposed?1.25:0}})
       yOf.set(p.id,y+rowH/2);barOf.set(p.id,{x0,x1,s:p.start_date,e:p.ongoing?null:p.end_date||null})
+      // Drives toward a key date: a dashed connector to its line and a diamond on it (red when it finishes after)
+      for(const k of kdsOf(p.id)){
+        const kx=xStart(k.date),late=p.ongoing||!p.end_date||p.end_date>k.date,c=late?BAD:hexOf(k.color)
+        const yc=y+rowH*0.8+0.03
+        if(Math.abs(kx-x1)>0.02)slide.addShape(pptx.ShapeType.line,{x:Math.min(kx,x1),y:yc,w:Math.abs(kx-x1),h:0,line:{color:c,width:1.5,dashType:'dash'}})
+        slide.addShape(pptx.ShapeType.diamond,{x:kx-0.07,y:yc-0.07,w:0.14,h:0.14,fill:{color:c},line:{color:'FFFFFF',width:0.5}})
+      }
     })
 
     // Dependency lines between bars on this slide, drawn like the app's: each its own smooth
@@ -276,7 +298,9 @@ function drawSlide(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,de
     const onRoadmap=new Set(rows.filter(r=>r.kind==='project').map(r=>r.p.id))
     const across=pi===pages.length-1?sDeps.filter(d=>onRoadmap.has(d.blocker_id)&&onRoadmap.has(d.blocked_id)&&!drawnAll.includes(d)&&!lateAll.includes(d)):[]
     const noteText=[pi===0?strategy.description:'',arrows.length&&pi===pages.length-1?`Arrows: ${arrows.join('; ')}.`:'',
-      across.length?`Across slides: ${across.map(d=>`${name(d.blocker_id)} → ${name(d.blocked_id)}`).join('; ')}.`:'',lateText.length?`Red outline: ${lateText.join('; ')}.`:'','FY runs Apr to Mar.'].filter(Boolean).join(' ')
+      across.length?`Across slides: ${across.map(d=>`${name(d.blocker_id)} → ${name(d.blocked_id)}`).join('; ')}.`:'',lateText.length?`Red outline: ${lateText.join('; ')}.`:'',
+      pi===pages.length-1&&shownKds.length?`Key dates: ${shownKds.map(k=>{const by=kdDrivers(k.id);return `${k.name}, ${MONTHS[parts(k.date).m-1]} ${parts(k.date).d} ${parts(k.date).y}${by.length?` (driven by ${listJoin(by)})`:''}`}).join('; ')}. Red diamond: finishes after its key date.`:'',
+      'FY runs Apr to Mar.'].filter(Boolean).join(' ')
     const NY=Math.min(7.04,bodyBottom+0.06)
     const nh=Math.max(0.3,7.45-NY)
     slide.addText(noteText,{x:LX,y:NY,w:12.2,h:nh,fontSize:fitBlockFs(noteText,12.2,nh,10),color:'4A5568',valign:'top',margin:0})
