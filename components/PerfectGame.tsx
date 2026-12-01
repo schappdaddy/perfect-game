@@ -8,7 +8,7 @@ import { EpicsSection } from './Epics'
 import { DependencyLayer, DepHandle, createDependency, deleteDependency, depKey } from './DependencyLayer'
 import { InlineSelect, InlineText, InlineDate, InlineEditStyles } from './InlineEdit'
 import { MilestoneTypeSelect } from './MilestoneTypes'
-import { JiraChip } from './JiraLink'
+import { JiraChip, jiraKeyOf } from './JiraLink'
 import { BACKLOG_COLS, useBacklogColumns, inColumnOrder } from './BacklogColumns'
 import { TagEditor, TagChips, useTags } from './Tags'
 import { IntakeBubble } from './Intake'
@@ -2147,6 +2147,15 @@ function Backlog({mode='list',items,setItems,projects,setProjects,space,ccrs=[],
   const [fef,setFef]=useState('All')
   const [fsev,setFsev]=useState('All') // bug severity filter
   const [srch,setSrch]=useState('')
+  // Search matches the name, the internal ID or the Jira key, as you type. Keys match with or
+  // without the dash ("rtl12" finds RTL-123).
+  const srchQ=srch.trim().toLowerCase(),srchQn=srchQ.replace(/[^a-z0-9]/g,'')
+  const srchMatch=(x:any)=>{
+    if(!srchQ)return true
+    if(x.name?.toLowerCase().includes(srchQ)||String(x.item_id||'').toLowerCase().includes(srchQ))return true
+    const k=String(jiraKeyOf(x)||'').toLowerCase()
+    return !!k&&(k.includes(srchQ)||(!!srchQn&&k.replace(/[^a-z0-9]/g,'').includes(srchQn)))
+  }
   const [sf,setSf]=useState(false)
   const [sortCol,setSortCol]=useState('priority')
   const [sortDir,setSortDir]=useState<'asc'|'desc'>('asc')
@@ -2509,7 +2518,7 @@ const sorted=items.filter(i=>!isItemDone(i)).sort((a,b)=>{
     if(fef!=='All'&&item.effort!==fef) return false
     if(fsev!=='All'&&!(isBug(item)&&(fsev==='__none'?!item.severity:item.severity===fsev))) return false
     if(sf&&!item.flagged) return false
-    if(srch&&!item.name?.toLowerCase().includes(srch.toLowerCase())&&!item.item_id?.toLowerCase().includes(srch.toLowerCase())) return false
+    if(!srchMatch(item)) return false
     return true
   })
   const filtered=seg==='all'?preSeg:preSeg.filter(i=>wtOf(i)===seg)
@@ -2526,7 +2535,7 @@ const sorted=items.filter(i=>!isItemDone(i)).sort((a,b)=>{
       &&(frl==='All'||(frl==='__none'?!e.release_month:e.release_month===frl))
       &&(fpp==='All'||epicProjName(e)===fpp)&&(fep==='All'||fep===e.id)
       &&tagMatch(e.tags,projects.find((p:any)=>p.id===e.project_id))
-      &&(!srch||e.name.toLowerCase().includes(srch.toLowerCase())))
+      &&srchMatch(e))
       .sort(epicRankSort)
   const visibleEpics=seg==='all'?preSegEpics:preSegEpics.filter(e=>epicWorkType(e,projects)===seg)
   // Tab counts: open stories and open epics in the current filters (done stories don't count)
@@ -2886,7 +2895,7 @@ const sorted=items.filter(i=>!isItemDone(i)).sort((a,b)=>{
       </div>
       {!planning&&<div style={{display:'flex',flexDirection:'column',gap:6,padding:'8px 20px',borderBottom:'1px solid #243447',background:'#162436'}}>
       <div style={{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center'}}>
-        <input placeholder="Search..." value={srch} onChange={e=>setSrch(e.target.value)} style={{...sel,width:160}}/>
+        <input type="search" placeholder="Search name or Jira key…" value={srch} onChange={e=>setSrch(e.target.value)} onKeyDown={e=>{if(e.key==='Escape')setSrch('')}} title="Filters as you type: name, ID or Jira key (e.g. RTL-123)" style={{...sel,width:200}}/>
         <select value={ft} onChange={e=>setFt(e.target.value)} style={{...sel,maxWidth:150}}><option value="All">All Teams</option>{TEAMS.map(t=><option key={t}>{t}</option>)}</select>
         <select value={fp} onChange={e=>setFp(e.target.value)} style={sel}><option value="All">All Priorities</option>{PRIORITIES.map(p=><option key={p}>{p}</option>)}</select>
         <select value={fst} onChange={e=>setFst(e.target.value)} style={{...sel,maxWidth:150}}><option value="All">All Statuses</option>{statusOpts.filter(s=>!ITEM_TERMINAL.includes(s)).map(s=><option key={s}>{s}</option>)}</select>
