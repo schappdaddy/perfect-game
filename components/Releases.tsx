@@ -45,7 +45,25 @@ const lastDay=(k:string)=>{const[y,m]=k.split('-').map(Number);return `${k}-${pa
 export const releaseOf=(releases:any[],k:string|null|undefined)=>k?releases.find(r=>r.month===k)||null:null
 export function releaseText(releases:any[],k:string){
   const r=releaseOf(releases,k)
-  return r?.no_release?'No release':r?.release_date?fmtDay(r.release_date):'Date not set'
+  return r?.no_release?'No release':r?.release_date?fmtDay(r.release_date)+releaseShift(k,r.release_date):'Date not set'
+}
+// A release can go out in the month before or after its own (e.g. the October release
+// deployed the last week of September because of the code freeze). It's still that month's release.
+export const releaseShift=(k:string,date:string)=>date.slice(0,7)<k?' (early)':date.slice(0,7)>k?' (late)':''
+export const releaseDateMin=(k:string)=>`${addMonths(k,-1)}-01`
+export const releaseDateMax=(k:string)=>lastDay(addMonths(k,1))
+// Check a new release date against the releases either side of it
+function releaseDateProblem(releases:any[],k:string,date:string){
+  if(date<releaseDateMin(k)||date>releaseDateMax(k))return `The ${fmtMonthKey(k)} release can go out between ${fmtDay(releaseDateMin(k))} and ${fmtDay(releaseDateMax(k))}.`
+  for(let i=1;i<=3;i++){
+    const p=releaseOf(releases,addMonths(k,-i))
+    if(p?.release_date&&!p.no_release){if(date<=p.release_date)return `That's on or before the ${fmtMonthKey(addMonths(k,-i))} release (${fmtDay(p.release_date)}).`;break}
+  }
+  for(let i=1;i<=3;i++){
+    const n=releaseOf(releases,addMonths(k,i))
+    if(n?.release_date&&!n.no_release){if(date>=n.release_date)return `That's on or after the ${fmtMonthKey(addMonths(k,i))} release (${fmtDay(n.release_date)}).`;break}
+  }
+  return null
 }
 
 // ── Scope lock ──────────────────────────────────────────────────────────────
@@ -133,8 +151,9 @@ export function ReleasesManager({releases,setReleases,counts,onClose}:any){
                 <div style={{fontSize:10,color:'#7A8FA6'}}>{quarterLabel(fy,q)}{n?` · ${n} tagged`:''}</div>
               </div>
               <label style={{display:'flex',flexDirection:'column',gap:2,fontSize:9.5,fontWeight:700,color:'#7A8FA6',letterSpacing:0.5}}>📦 RELEASE
-                <input type="date" value={r?.release_date||''} disabled={!!r?.no_release} min={`${k}-01`} max={lastDay(k)}
-                  onChange={e=>saveRelease(releases,setReleases,k,releaseDateFields(r,e.target.value||null))}
+                <input type="date" value={r?.release_date||''} disabled={!!r?.no_release} min={releaseDateMin(k)} max={releaseDateMax(k)}
+                  title="Usually in its own month, but it can go out in the month before or after (e.g. early because of a code freeze)"
+                  onChange={e=>{const v=e.target.value||null;const bad=v&&releaseDateProblem(releases,k,v);if(bad){alert(bad);e.target.value=r?.release_date||'';return}saveRelease(releases,setReleases,k,releaseDateFields(r,v))}}
                   style={{background:'#1E3048',border:'1px solid #243447',borderRadius:5,color:'#F4F6F8',fontSize:12,padding:'5px 7px',opacity:r?.no_release?0.4:1}}/></label>
               <label title="Everything in this release must be Ready to Release by this date" style={{display:'flex',flexDirection:'column',gap:2,fontSize:9.5,fontWeight:700,color:'#B07CE0',letterSpacing:0.5}}>🔒 SCOPE LOCK
                 <input type="date" value={r?.scope_lock_date||''} disabled={!!r?.no_release||!r?.release_date} max={r?.release_date||undefined}
