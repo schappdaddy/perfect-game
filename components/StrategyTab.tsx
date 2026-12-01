@@ -157,7 +157,7 @@ export default function StrategyTab({releases=[],projects:mainProjects,setProjec
   const [editGoal,setEditGoal]=useState<any>(null) // {track_id,fy,text}
   const pref=(k:string,d:any)=>{try{const v=localStorage.getItem('pg_strat_'+k);return v==null?d:JSON.parse(v)}catch{return d}}
   const [exporting,setExporting]=useState(false)
-  const [view,setView]=useState<any>(()=>({sortBy:pref('sortBy','start_date'),sortDir:pref('sortDir','asc'),showLoad:pref('showLoad',false),showEpics:pref('showEpics',true),showStories:pref('showStories',true),snap:pref('snap','quarter'),groupBy:pref('groupBy','tracks'),budgetScope:pref('budgetScope','all'),sideTab:pref('sideTab','settings'),mode:pref('mode','map'),collapsed:pref('collapsed',{}),sideHidden:pref('sideHidden',false)}))
+  const [view,setView]=useState<any>(()=>({sortBy:pref('sortBy','start_date'),sortDir:pref('sortDir','asc'),showLoad:pref('showLoad',false),showEpics:pref('showEpics',true),showStories:pref('showStories',true),snap:pref('snap','quarter'),groupBy:pref('groupBy','tracks'),budgetScope:pref('budgetScope','all'),sideTab:pref('sideTab','settings'),mode:pref('mode','map'),collapsed:pref('collapsed',{}),sideHidden:pref('sideHidden',false),showLock:pref('showLock',true)}))
   function setPref(k:string,v:any){setView((cur:any)=>({...cur,[k]:v}));try{localStorage.setItem('pg_strat_'+k,JSON.stringify(v))}catch{}}
   const toggleCollapsed=(key:string)=>setPref('collapsed',{...view.collapsed,[key]:!view.collapsed[key]})
   // Epic and story layers start closed on every load; open them one at a time (not remembered).
@@ -506,7 +506,7 @@ export default function StrategyTab({releases=[],projects:mainProjects,setProjec
   // to whole periods. Fiscal quarters (Apr–Jun, Jul–Sep, Oct–Dec, Jan–Mar) line up with
   // calendar quarters, so quarter boundaries are month indexes divisible by 3.
   // Release scope locks: bar ends snap to them when dragged near (about a week either side)
-  const lockRels=(releases as any[]).filter((r:any)=>!r.no_release&&r.scope_lock_date)
+  const lockRels=view.showLock?(releases as any[]).filter((r:any)=>!r.no_release&&r.scope_lock_date):[] // off: no lines, snapping or flags
   const lockDates:string[]=lockRels.map((r:any)=>r.scope_lock_date)
   function shiftDates(s0:string,e0:string|null,d:any){
     const r0=gridShift(s0,e0,d)
@@ -574,7 +574,7 @@ export default function StrategyTab({releases=[],projects:mainProjects,setProjec
   }
   // Scope lock: work tagged to a release that's planned to end after the release's scope lock
   const lockOfItem=(i:any)=>i.release_month||(i.epic_id?(epics as any[]).find(e=>e.id===i.epic_id)?.release_month:null)
-  for(const p of shown.values()){
+  if(view.showLock)for(const p of shown.values()){
     if(isClosed(p))continue
     const L=!p.ongoing&&pastScopeLock(releases,p.release_month,p.end_date)
     if(L)issues.push({kind:'lock',id:p.id,text:`${p.name} ends ${fmtDate(p.end_date)}, after the ${fmtMonthKey(p.release_month)} release's scope lock (${fmtDate(L)}).`})
@@ -825,6 +825,7 @@ export default function StrategyTab({releases=[],projects:mainProjects,setProjec
   const LockLines=()=><>{lockRels.map((rl:any)=>{const x=kdX(rl.scope_lock_date);return x==null?null:<div key={rl.month} style={{position:'absolute',left:x,top:0,bottom:0,borderLeft:`2px dashed ${LOCK_CLR}`,opacity:0.55,pointerEvents:'none'}}/>})}</>
   // A bar planned past its release's scope lock: a red dashed run from the lock to its end, and a 🔒 at the lock
   const pastLockMark=(k:string|null|undefined,end:string|null|undefined,x1:number,top:number,name:string)=>{
+    if(!view.showLock)return null
     const L=pastScopeLock(releases,k,end),lx=L?kdX(L):null
     if(!L||lx==null||x1<=lx)return null
     return(<>
@@ -887,6 +888,9 @@ export default function StrategyTab({releases=[],projects:mainProjects,setProjec
             <option value="quarter">Snap to quarters</option>
             <option value="month">Snap to months</option>
           </select>
+          <label title="Show each release's scope lock: the line, red flags on work planned to end after it, and To check entries. Bar ends snap to it when on." style={{display:'flex',alignItems:'center',gap:5,fontSize:11,color:'#7A8FA6',cursor:'pointer',whiteSpace:'nowrap' as const}}>
+            <input type="checkbox" checked={view.showLock} onChange={e=>setPref('showLock',e.target.checked)} style={{accentColor:LOCK_CLR}}/>🔒 Scope lock
+          </label>
           <label title="Show each initiative's epics under it" style={{display:'flex',alignItems:'center',gap:5,fontSize:11,color:'#7A8FA6',cursor:'pointer',whiteSpace:'nowrap' as const}}>
             <input type="checkbox" checked={view.showEpics} onChange={e=>setPref('showEpics',e.target.checked)} style={{accentColor:EPIC}}/>Epics
           </label>
@@ -1193,8 +1197,8 @@ export default function StrategyTab({releases=[],projects:mainProjects,setProjec
             {view.showStories&&<Legend swatch={{border:`1px dashed ${STORY}`,height:6,borderRadius:3}} label="Story by release month (no dates)"/>}
             <Legend swatch={{borderTop:`2px solid ${GROUP}`,borderLeft:`2px solid ${GROUP}`,borderRight:`2px solid ${GROUP}`,height:6}} label="Group: runs at the same time"/>
             <Legend swatch={{background:'rgba(255,255,255,0.12)'}} label={`Code freeze (${freeze.map(m=>MONTHS[m-1]).join(', ')||'none'})`}/>
-            <Legend swatch={{width:0,height:12,borderLeft:`2px dashed ${LOCK_CLR}`,borderRadius:0}} label="Release scope lock (bar ends snap to it)"/>
-            <Legend swatch={{height:0,borderTop:'2px dashed #E74C3C',borderRadius:0}} label="🔒 Ends after its release's scope lock"/>
+            {view.showLock&&<Legend swatch={{width:0,height:12,borderLeft:`2px dashed ${LOCK_CLR}`,borderRadius:0}} label="Release scope lock (bar ends snap to it)"/>}
+            {view.showLock&&<Legend swatch={{height:0,borderTop:'2px dashed #E74C3C',borderRadius:0}} label="🔒 Ends after its release's scope lock"/>}
             <Legend swatch={{width:3,height:12,background:'#B07CE0',borderRadius:0,boxShadow:'0 0 4px #B07CE0'}} label="Key date"/>
             <Legend swatch={{height:0,borderTop:'2px dashed #B07CE0',borderRadius:0}} label="Drives toward a key date (red: finishes after it)"/>
             <span>Drag the dot at a bar&apos;s end onto another bar to add a dependency, and click a line to remove it.</span>
