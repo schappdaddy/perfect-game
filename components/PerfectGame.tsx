@@ -1,7 +1,7 @@
 'use client'
 import { TEAM_NAMES, useTeams, teamShort, teamColor, teamInk, teamOf } from './Teams'
 import { useState, useEffect, useRef, Fragment } from 'react'
-import { supabase } from '../lib/supabase'
+import { supabase, writeCount, whenWritesSettle } from '../lib/supabase'
 import * as XLSX from 'xlsx'
 import StrategyTab from './StrategyTab'
 import { EpicsSection } from './Epics'
@@ -8664,7 +8664,7 @@ export default function PerfectGame() {
   useEffect(()=>{if(space==='home'&&(activeTab==='teams'||activeTab==='stakeholder'||activeTab==='budget'||activeTab==='sprints'||activeTab==='strategy'||activeTab==='planning'))setActiveTab('desk')},[space])
 
 useEffect(()=>{
-    async function load(){
+    async function load(guard?:number){
       const[{data:itemData},{data:projectData},{data:milestoneData},{data:taskData},{data:ccrData},{data:ccrItemData},{data:roleData},{data:peopleData},{data:projRoleData},{data:itemAsgData},{data:qbData},{data:sprintData},{data:sprintAsgData},{data:sprintCfgData},{data:epicData},{data:stratData},{data:trackData},{data:goalData},{data:depData},{data:stratItemData},{data:stratRoleData},{data:releaseData}]=await Promise.all([
       supabase.from('items').select('*').order('sort_order',{ascending:true}),
       supabase.from('projects').select('*').order('sort_order',{ascending:true}),
@@ -8689,6 +8689,9 @@ useEffect(()=>{
       supabase.from('strategy_roles').select('*'),
       supabase.from('releases').select('*').order('month',{ascending:true}),
     ])
+    // A background reload that raced one of our own saves would put back the state from before
+    // it: drop it and reload once the saves are done
+    if(guard!==undefined&&writeCount()!==guard){reload();return}
     if(itemData) setItems(itemData)
     if(milestoneData) setMilestones(milestoneData)
     if(taskData) setTasks(taskData)
@@ -8717,11 +8720,18 @@ useEffect(()=>{
     setLoading(false)
   }
   load()
-  const ch1=supabase.channel('items').on('postgres_changes',{event:'INSERT',schema:'public',table:'items'},()=>load()).subscribe()
+  // Reloads after inserts (ours or someone else's) wait until our own saves have settled, and a
+  // burst of inserts reloads once
+  let reloadTimer:any=null
+  function reload(){
+    clearTimeout(reloadTimer)
+    reloadTimer=setTimeout(()=>whenWritesSettle(()=>load(writeCount())),400)
+  }
+  const ch1=supabase.channel('items').on('postgres_changes',{event:'INSERT',schema:'public',table:'items'},()=>reload()).subscribe()
   // UPDATE events excluded — our own bulk writes (reorders) were triggering a full reload per row
-  const ch2=supabase.channel('projects').on('postgres_changes',{event:'INSERT',schema:'public',table:'projects'},()=>load()).on('postgres_changes',{event:'DELETE',schema:'public',table:'projects'},()=>load()).subscribe()
-  const ch3=supabase.channel('milestones').on('postgres_changes',{event:'INSERT',schema:'public',table:'milestones'},()=>load()).on('postgres_changes',{event:'DELETE',schema:'public',table:'milestones'},()=>load()).subscribe()
- return()=>{supabase.removeChannel(ch1);supabase.removeChannel(ch2);supabase.removeChannel(ch3)}
+  const ch2=supabase.channel('projects').on('postgres_changes',{event:'INSERT',schema:'public',table:'projects'},()=>reload()).on('postgres_changes',{event:'DELETE',schema:'public',table:'projects'},()=>reload()).subscribe()
+  const ch3=supabase.channel('milestones').on('postgres_changes',{event:'INSERT',schema:'public',table:'milestones'},()=>reload()).on('postgres_changes',{event:'DELETE',schema:'public',table:'milestones'},()=>reload()).subscribe()
+ return()=>{clearTimeout(reloadTimer);supabase.removeChannel(ch1);supabase.removeChannel(ch2);supabase.removeChannel(ch3)}
   },[])
   const totalViolations=projects.reduce((acc,p)=>{
     if(!p.start_date||!p.end_date) return acc
