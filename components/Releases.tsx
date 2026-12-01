@@ -71,6 +71,11 @@ function releaseDateProblem(releases:any[],k:string,date:string){
 // the release must be Ready to Release by then; anything that isn't moves to the next release,
 // so the last two weeks are for release prep rather than late changes.
 export const SCOPE_LOCK_DAYS=14
+export const LOCK_CLR='#48C9B0' // scope-lock lines and labels (teal: apart from releases, key dates and today)
+// A release month's scope lock (none for months with no release)
+export const scopeLockOf=(releases:any[],k:string|null|undefined)=>{const r=releaseOf(releases,k);return r&&!r.no_release?r.scope_lock_date||null:null}
+// Work tagged to release k that's planned to end after its scope lock: the lock date, else null
+export const pastScopeLock=(releases:any[],k:string|null|undefined,end:string|null|undefined)=>{const L=scopeLockOf(releases,k);return L&&end&&end>L?L:null}
 const isoLocal=(d:Date)=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`
 const addDays=(iso:string,n:number)=>{const d=new Date(iso+'T12:00:00');d.setDate(d.getDate()+n);return isoLocal(d)}
 export const defaultScopeLock=(releaseDate:string)=>addDays(releaseDate,-SCOPE_LOCK_DAYS)
@@ -155,7 +160,7 @@ export function ReleasesManager({releases,setReleases,counts,onClose}:any){
                   title="Usually in its own month, but it can go out in the month before or after (e.g. early because of a code freeze)"
                   onChange={e=>{const v=e.target.value||null;const bad=v&&releaseDateProblem(releases,k,v);if(bad){alert(bad);e.target.value=r?.release_date||'';return}saveRelease(releases,setReleases,k,releaseDateFields(r,v))}}
                   style={{background:'#1E3048',border:'1px solid #243447',borderRadius:5,color:'#F4F6F8',fontSize:12,padding:'5px 7px',opacity:r?.no_release?0.4:1}}/></label>
-              <label title="Everything in this release must be Ready to Release by this date" style={{display:'flex',flexDirection:'column',gap:2,fontSize:9.5,fontWeight:700,color:'#B07CE0',letterSpacing:0.5}}>🔒 SCOPE LOCK
+              <label title="Everything in this release must be Ready to Release by this date" style={{display:'flex',flexDirection:'column',gap:2,fontSize:9.5,fontWeight:700,color:LOCK_CLR,letterSpacing:0.5}}>🔒 SCOPE LOCK
                 <input type="date" value={r?.scope_lock_date||''} disabled={!!r?.no_release||!r?.release_date} max={r?.release_date||undefined}
                   onChange={e=>{const v=e.target.value||null;if(v&&r?.release_date&&v>r.release_date){alert('The scope lock must be on or before the release date.');return}saveRelease(releases,setReleases,k,{scope_lock_date:v})}}
                   style={{background:'#1E3048',border:'1px solid #243447',borderRadius:5,color:'#F4F6F8',fontSize:12,padding:'5px 7px',opacity:r?.no_release||!r?.release_date?0.4:1}}/></label>
@@ -988,7 +993,7 @@ export function ReleaseCalendar({releases,projects,epics=[],items,team='All',onO
         <span><b style={{color:'#E07B2A'}}>◆</b> epic</span>
         <span><b style={{color:'#8FA6BC'}}>⟳ Tech debt</b> quarterly tech debt initiative</span>
         <span>Stories going out with their epic are counted under it.</span>
-        <span><b style={{color:'#B07CE0'}}>🔒 Scope lock</b> all work Ready to Release by then; <b style={{color:'#E8B95A'}}>⚠</b> at risk, <b style={{color:'#E74C3C'}}>⚠</b> missed it</span>
+        <span><b style={{color:LOCK_CLR}}>🔒 Scope lock</b> all work Ready to Release by then; <b style={{color:'#E8B95A'}}>⚠</b> at risk, <b style={{color:'#E74C3C'}}>⚠</b> missed it</span>
         {movable&&<span style={{color:'#5DADE2'}}>Drag a go-live, epic or story to another month (or use ↔) to change its release.</span>}
       </div>
       {[1,2,3,4].map(q=>{
@@ -1015,9 +1020,9 @@ export function ReleaseCalendar({releases,projects,epics=[],items,team='All',onO
                     </div>
                     {ls&&r?.release_date&&(
                       <div style={{padding:'6px 12px',borderBottom:'1px solid #243447',display:'flex',alignItems:'center',gap:6,flexWrap:'wrap' as const,fontSize:11,
-                        background:ls.live&&ls.locked?(ls.flagged.length?'rgba(231,76,60,0.08)':'rgba(176,124,224,0.08)'):'transparent'}}>
+                        background:ls.live&&ls.locked?(ls.flagged.length?'rgba(231,76,60,0.08)':'rgba(72,201,176,0.08)'):'transparent'}}>
                         {!ls.lock?<span onClick={onSetDates} style={{color:'#7A8FA6',cursor:onSetDates?'pointer':'default'}}>🔒 No scope lock set</span>:(
-                          <span title="Everything in this release must be Ready to Release by this date" style={{color:'#B07CE0',fontWeight:700}}>
+                          <span title="Everything in this release must be Ready to Release by this date" style={{color:LOCK_CLR,fontWeight:700}}>
                             🔒 {ls.live&&ls.locked?'Scope locked':'Scope lock'} {fmtDay(ls.lock)}
                             {ls.live&&!ls.locked&&<span style={{color:ls.daysLeft<=7?'#E8B95A':'#7A8FA6',fontWeight:600}}> · {ls.daysLeft} day{ls.daysLeft!==1?'s':''} left</span>}
                           </span>
