@@ -422,18 +422,19 @@ export function QuarterPlanner({items,setItems,projects,setProjects,epics=[],set
         const to=bucket?bucket.name:null
         if(to!==(x.parent_project||null)){f.parent_project=to;f.epic_id=null}
         if(bucket&&!x.work_type)f.work_type=workTypeOf(x)
+        if(bucket?.team&&x.team!==bucket.team)f.team=bucket.team // filed under a team's Tech Debt: it's that team's
       }
       await updItem(x.id,f);end=f.end_date||x.end_date
     }else{
       const f:any={plan_quarter:qk,release_month:rel,...dates(x)}
-      if(td){f.project_id=bucket?bucket.id:null;if(bucket&&!x.work_type)f.work_type=epicWorkTypeOf(x)}
+      if(td){f.project_id=bucket?bucket.id:null;if(bucket&&!x.work_type)f.work_type=epicWorkTypeOf(x);if(bucket?.team&&x.team!==bucket.team)f.team=bucket.team}
       await updEpic(x.id,f);end=f.end_date||x.end_date
       // Its stories follow: same quarter; the epic's release unless they had their own
       for(const st of storiesOf(x)){
         if(!open(st)&&!toQ)continue
         const stRel=!st.release_month||st.release_month===x.release_month?rel:st.release_month
         const sf:any={plan_quarter:qk,release_month:toQ?stRel:null}
-        if(td){sf.parent_project=bucket?bucket.name:null;if(bucket&&!st.work_type)sf.work_type=workTypeOf(st)}
+        if(td){sf.parent_project=bucket?bucket.name:null;if(bucket&&!st.work_type)sf.work_type=workTypeOf(st);if(bucket?.team&&st.team!==bucket.team)sf.team=bucket.team}
         if(!home&&open(st)&&plannerDated(st,fromQ))Object.assign(sf,toQ?datesFor(toQ,stRel):{start_date:null,end_date:null})
         await updItem(st.id,sf)
       }
