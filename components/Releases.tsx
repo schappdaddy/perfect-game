@@ -48,9 +48,31 @@ export function releaseText(releases:any[],k:string){
   return r?.no_release?'No release':r?.release_date?fmtDay(r.release_date):'Date not set'
 }
 
+// ── Scope lock ──────────────────────────────────────────────────────────────
+// Each release has a scope-lock date (by default two weeks before it goes out). Everything in
+// the release must be Ready to Release by then; anything that isn't moves to the next release,
+// so the last two weeks are for release prep rather than late changes.
+export const SCOPE_LOCK_DAYS=14
+const isoLocal=(d:Date)=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`
+const addDays=(iso:string,n:number)=>{const d=new Date(iso+'T12:00:00');d.setDate(d.getDate()+n);return isoLocal(d)}
+export const defaultScopeLock=(releaseDate:string)=>addDays(releaseDate,-SCOPE_LOCK_DAYS)
+const daysBetween=(a:string,b:string)=>Math.round((new Date(b+'T12:00:00').getTime()-new Date(a+'T12:00:00').getTime())/86400000)
+// Ready for the release: Ready to Release (or further along)
+export const isReleaseReady=(x:any)=>['Ready to Release','Hypercare'].includes(x?.status)||isClosedStatus(x?.status)
+// The next month after k that has a release
+export function nextReleaseMonth(releases:any[],k:string){
+  for(let i=1;i<=12;i++){const m=addMonths(k,i);if(!releaseOf(releases,m)?.no_release)return m}
+  return null
+}
+// New release date: keep the lock two weeks before it, unless the lock was set by hand
+export function releaseDateFields(r:any,date:string|null){
+  const auto=!r?.scope_lock_date||(r?.release_date&&r.scope_lock_date===defaultScopeLock(r.release_date))
+  return{release_date:date,...(auto?{scope_lock_date:date?defaultScopeLock(date):null}:{})}
+}
+
 export async function saveRelease(releases:any[],setReleases:any,month:string,fields:any){
   const cur=releaseOf(releases,month)
-  const row={month,release_date:cur?.release_date??null,no_release:cur?.no_release??false,notes:cur?.notes??null,...fields}
+  const row={month,release_date:cur?.release_date??null,no_release:cur?.no_release??false,notes:cur?.notes??null,scope_lock_date:cur?.scope_lock_date??null,...fields}
   setReleases((prev:any[])=>cur?prev.map(r=>r.month===month?{...r,...row}:r):[...prev,{...row,id:'tmp-'+month}])
   const{data,error}=await supabase.from('releases').upsert(row,{onConflict:'month'}).select().single()
   if(error){alert('Failed to save the release: '+error.message);return}
@@ -95,11 +117,11 @@ export function ReleasesManager({releases,setReleases,counts,onClose}:any){
   const keys:string[]=[];for(let i=-1;i<=17;i++)keys.push(addMonths(now,i))
   return(
     <div onClick={onClose} style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.55)',zIndex:200,display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
-      <div onClick={e=>e.stopPropagation()} style={{background:'#162436',border:'1px solid #243447',borderRadius:10,width:'min(640px,100%)',maxHeight:'85vh',display:'flex',flexDirection:'column'}}>
+      <div onClick={e=>e.stopPropagation()} style={{background:'#162436',border:'1px solid #243447',borderRadius:10,width:'min(820px,100%)',maxHeight:'85vh',display:'flex',flexDirection:'column'}}>
         <div style={{display:'flex',alignItems:'center',padding:'14px 18px',borderBottom:'1px solid #243447'}}>
           <div style={{flex:1}}>
             <div style={{fontSize:15,fontWeight:800,color:'#F4F6F8'}}>📦 Monthly releases</div>
-            <div style={{fontSize:11,color:'#7A8FA6'}}>One release a month. Set its date, or mark the month as having no release (e.g. code freeze).</div>
+            <div style={{fontSize:11,color:'#7A8FA6'}}>One release a month. Set its date, or mark the month as having no release (e.g. code freeze). 🔒 Scope lock: everything in the release must be Ready to Release by then (defaults to two weeks before).</div>
           </div>
           <button onClick={onClose} style={{background:'none',border:'none',color:'#7A8FA6',fontSize:22,cursor:'pointer'}}>×</button>
         </div>
@@ -110,9 +132,14 @@ export function ReleasesManager({releases,setReleases,counts,onClose}:any){
                 <div style={{fontSize:13,fontWeight:700,color:'#F4F6F8'}}>{fmtMonthKey(k)}</div>
                 <div style={{fontSize:10,color:'#7A8FA6'}}>{quarterLabel(fy,q)}{n?` · ${n} tagged`:''}</div>
               </div>
-              <input type="date" value={r?.release_date||''} disabled={!!r?.no_release} min={`${k}-01`} max={lastDay(k)}
-                onChange={e=>saveRelease(releases,setReleases,k,{release_date:e.target.value||null})}
-                style={{background:'#1E3048',border:'1px solid #243447',borderRadius:5,color:'#F4F6F8',fontSize:12,padding:'5px 7px',opacity:r?.no_release?0.4:1}}/>
+              <label style={{display:'flex',flexDirection:'column',gap:2,fontSize:9.5,fontWeight:700,color:'#7A8FA6',letterSpacing:0.5}}>📦 RELEASE
+                <input type="date" value={r?.release_date||''} disabled={!!r?.no_release} min={`${k}-01`} max={lastDay(k)}
+                  onChange={e=>saveRelease(releases,setReleases,k,releaseDateFields(r,e.target.value||null))}
+                  style={{background:'#1E3048',border:'1px solid #243447',borderRadius:5,color:'#F4F6F8',fontSize:12,padding:'5px 7px',opacity:r?.no_release?0.4:1}}/></label>
+              <label title="Everything in this release must be Ready to Release by this date" style={{display:'flex',flexDirection:'column',gap:2,fontSize:9.5,fontWeight:700,color:'#B07CE0',letterSpacing:0.5}}>🔒 SCOPE LOCK
+                <input type="date" value={r?.scope_lock_date||''} disabled={!!r?.no_release||!r?.release_date} max={r?.release_date||undefined}
+                  onChange={e=>{const v=e.target.value||null;if(v&&r?.release_date&&v>r.release_date){alert('The scope lock must be on or before the release date.');return}saveRelease(releases,setReleases,k,{scope_lock_date:v})}}
+                  style={{background:'#1E3048',border:'1px solid #243447',borderRadius:5,color:'#F4F6F8',fontSize:12,padding:'5px 7px',opacity:r?.no_release||!r?.release_date?0.4:1}}/></label>
               <label style={{display:'flex',alignItems:'center',gap:5,fontSize:11,color:r?.no_release?'#D4820A':'#7A8FA6',cursor:'pointer',whiteSpace:'nowrap' as const}}>
                 <input type="checkbox" checked={!!r?.no_release} onChange={e=>saveRelease(releases,setReleases,k,{no_release:e.target.checked})} style={{accentColor:'#D4820A'}}/>No release
               </label>
@@ -898,6 +925,31 @@ export function ReleaseCalendar({releases,projects,epics=[],items,team='All',onO
   }
   const storiesOf=(e:any)=>(items as any[]).filter(i=>i.epic_id===e.id)
   const btn={background:'#1E3048',color:'#F4F6F8',border:'1px solid #243447',borderRadius:6,fontSize:12,padding:'5px 10px',cursor:'pointer'}
+  const today=isoLocal(new Date())
+  // Scope lock for a month: which work isn't Ready to Release. Before the lock, only work planned
+  // to finish after it is flagged (at risk); from the lock until the release, everything not ready.
+  function lockState(k:string,r:any,plan:any[]){
+    const lock:string|null=r?.scope_lock_date||null
+    const live=!!lock&&!(r?.release_date&&today>r.release_date) // the release hasn't gone out yet
+    const locked=!!lock&&today>=lock
+    const open:{kind:'item'|'epic',x:any}[]=[]
+    for(const g of plan){
+      for(const{e,here,final}of g.epics){
+        if(here.length)here.filter((i:any)=>!isReleaseReady(i)).forEach((i:any)=>open.push({kind:'item',x:i}))
+        else if(final&&!isReleaseReady(e))open.push({kind:'epic',x:e})
+      }
+      g.stories.filter((i:any)=>!isReleaseReady(i)).forEach((i:any)=>open.push({kind:'item',x:i}))
+    }
+    const flagged=!live?[]:locked?open:open.filter(o=>o.x.end_date&&o.x.end_date>lock!)
+    return{lock,live,locked,flagged,ids:new Set(flagged.map(o=>o.x.id)),daysLeft:lock?daysBetween(today,lock):0}
+  }
+  async function moveFlagged(k:string,flagged:{kind:'item'|'epic',x:any}[],locked:boolean){
+    const next=nextReleaseMonth(releases,k)
+    if(!next||!onSetRelease)return
+    const what=`${flagged.length} item${flagged.length!==1?'s':''} ${locked?'not Ready to Release':'planned to finish after the scope lock'}`
+    if(!confirm(`Move ${what} from the ${fmtMonthKey(k)} release to ${fmtMonthKey(next)} (${releaseText(releases,next)})?`))return
+    for(const o of flagged)await onSetRelease(o.kind,o.x,next)
+  }
 
   return(
     <div style={{flex:1,overflow:'auto',padding:'14px 18px 30px',background:'#0D1B2A'}}>
@@ -917,6 +969,7 @@ export function ReleaseCalendar({releases,projects,epics=[],items,team='All',onO
         <span><b style={{color:'#E07B2A'}}>◆</b> epic</span>
         <span><b style={{color:'#8FA6BC'}}>⟳ Tech debt</b> quarterly tech debt initiative</span>
         <span>Stories going out with their epic are counted under it.</span>
+        <span><b style={{color:'#B07CE0'}}>🔒 Scope lock</b> all work Ready to Release by then; <b style={{color:'#E8B95A'}}>⚠</b> at risk, <b style={{color:'#E74C3C'}}>⚠</b> missed it</span>
         {movable&&<span style={{color:'#5DADE2'}}>Drag a go-live, epic or story to another month (or use ↔) to change its release.</span>}
       </div>
       {[1,2,3,4].map(q=>{
@@ -928,6 +981,7 @@ export function ReleaseCalendar({releases,projects,epics=[],items,team='All',onO
             <div style={{flex:1,display:'grid',gridTemplateColumns:`repeat(${months.length},minmax(240px,1fr))`,gap:10}}>
               {months.map(k=>{
                 const r=releaseOf(releases,k),blocked=!!r?.no_release,plan=blocked?[]:monthPlan(k)
+                const ls=blocked?null:lockState(k,r,plan),next=nextReleaseMonth(releases,k)
                 const nIni=plan.filter(x=>x.goLive).length,nEp=plan.reduce((s,x)=>s+x.epics.length,0),nSt=plan.reduce((s,x)=>s+x.stories.length,0)
                 return(
                   <div key={k} onDragOver={e=>{if(drag&&!blocked){e.preventDefault();setOver(k)}}} onDragLeave={()=>setOver(o=>o===k?null:o)}
@@ -940,6 +994,24 @@ export function ReleaseCalendar({releases,projects,epics=[],items,team='All',onO
                         {blocked?'No release':r?.release_date?`📦 ${releaseText(releases,k)}`:'Date not set'}
                       </span>
                     </div>
+                    {ls&&r?.release_date&&(
+                      <div style={{padding:'6px 12px',borderBottom:'1px solid #243447',display:'flex',alignItems:'center',gap:6,flexWrap:'wrap' as const,fontSize:11,
+                        background:ls.live&&ls.locked?(ls.flagged.length?'rgba(231,76,60,0.08)':'rgba(176,124,224,0.08)'):'transparent'}}>
+                        {!ls.lock?<span onClick={onSetDates} style={{color:'#7A8FA6',cursor:onSetDates?'pointer':'default'}}>🔒 No scope lock set</span>:(
+                          <span title="Everything in this release must be Ready to Release by this date" style={{color:'#B07CE0',fontWeight:700}}>
+                            🔒 {ls.live&&ls.locked?'Scope locked':'Scope lock'} {fmtDay(ls.lock)}
+                            {ls.live&&!ls.locked&&<span style={{color:ls.daysLeft<=7?'#E8B95A':'#7A8FA6',fontWeight:600}}> · {ls.daysLeft} day{ls.daysLeft!==1?'s':''} left</span>}
+                          </span>
+                        )}
+                        {ls.flagged.length>0&&(<>
+                          <span style={{color:ls.locked?'#E74C3C':'#E8B95A',fontWeight:700}}>· ⚠ {ls.flagged.length} {ls.locked?'not ready':'at risk'}</span>
+                          {movable&&next&&<button onClick={()=>moveFlagged(k,ls.flagged,ls.locked)} title={`Move them to the ${fmtMonthKey(next)} release`}
+                            style={{marginLeft:'auto',background:ls.locked?'#E74C3C':'transparent',color:ls.locked?'#fff':'#E8B95A',border:ls.locked?'none':'1px solid #E8B95A',borderRadius:5,fontSize:10.5,fontWeight:700,padding:'2px 8px',cursor:'pointer'}}>
+                            Move to {fmtMonthKey(next).split(' ')[0]} ›</button>}
+                        </>)}
+                        {ls.live&&ls.locked&&!ls.flagged.length&&<span style={{color:'#27AE60',fontWeight:700}}>· ✓ all ready</span>}
+                      </div>
+                    )}
                     {blocked?<div style={{padding:12,fontSize:11,color:'#7A8FA6'}}>{r?.notes||'Nothing ships this month.'}</div>:(
                       <div style={{padding:'8px 12px',display:'flex',flexDirection:'column',gap:8,flex:1}}>
                         {plan.length>0&&<div style={{fontSize:10,color:'#7A8FA6'}}>{nIni?`${nIni} go-live${nIni!==1?'s':''} · `:''}{nEp} epic{nEp!==1?'s':''} · {nSt} stor{nSt===1?'y':'ies'}</div>}
@@ -959,14 +1031,16 @@ export function ReleaseCalendar({releases,projects,epics=[],items,team='All',onO
                                   <div {...(final?dragProps('epic',e):{})} title={total>1?(final?'Its final part: drag to move the stories going out with it':'An earlier part: move its stories one by one'):undefined}
                                     style={{fontSize:11,color:'#C8C8D4',cursor:movable&&final?'grab':undefined}}><span style={{color:'#E07B2A'}}>◆</span> {e.name}
                                     <span style={{color:'#7A8FA6'}}> · {here.length} stor{here.length===1?'y':'ies'}</span>
+                                    {ls&&(()=>{const n=here.length?here.filter((i:any)=>ls.ids.has(i.id)).length:ls.ids.has(e.id)?1:0
+                                      return n>0&&<span title={ls.locked?'Not Ready to Release at scope lock':'Planned to finish after the scope lock'} style={{color:ls.locked?'#E74C3C':'#E8B95A',fontWeight:700}}> · ⚠ {here.length?`${n} ${ls.locked?'not ready':'at risk'}`:ls.locked?'not ready':'at risk'}</span>})()}
                                     {total>1&&<span style={{color:final?'#27AE60':'#5DADE2',fontWeight:700}}> · part {part+1} of {total}{final?' · completes':''}</span>}
                                     {final&&mover('epic',e)}</div>
                                   {total>1&&!final&&here.map((i:any)=>(
-                                    <div key={i.id} {...dragProps('item',i)} style={{fontSize:10.5,color:'#A9B8C9',paddingLeft:14,cursor:movable?'grab':undefined}}><span style={{color:'#7A8FA6',fontFamily:'monospace',fontSize:9.5}}>{i.item_id}</span> {i.name}{mover('item',i)}</div>))}
+                                    <div key={i.id} {...dragProps('item',i)} style={{fontSize:10.5,color:'#A9B8C9',paddingLeft:14,cursor:movable?'grab':undefined}}><span style={{color:'#7A8FA6',fontFamily:'monospace',fontSize:9.5}}>{i.item_id}</span> {i.name}{ls?.ids.has(i.id)&&<span style={{color:ls.locked?'#E74C3C':'#E8B95A'}}> ⚠</span>}{mover('item',i)}</div>))}
                                 </div>
                               ))}
                               {x.stories.map((i:any)=>(
-                                <div key={i.id} {...dragProps('item',i)} style={{fontSize:11,color:'#A9B8C9',cursor:movable?'grab':undefined}}><span style={{color:'#7A8FA6',fontFamily:'monospace',fontSize:10}}>{i.item_id}</span> {i.name}{mover('item',i)}</div>
+                                <div key={i.id} {...dragProps('item',i)} style={{fontSize:11,color:'#A9B8C9',cursor:movable?'grab':undefined}}><span style={{color:'#7A8FA6',fontFamily:'monospace',fontSize:10}}>{i.item_id}</span> {i.name}{ls?.ids.has(i.id)&&<span title={ls.locked?'Not Ready to Release at scope lock':'Planned to finish after the scope lock'} style={{color:ls.locked?'#E74C3C':'#E8B95A'}}> ⚠</span>}{mover('item',i)}</div>
                               ))}
                             </div>
                           )
