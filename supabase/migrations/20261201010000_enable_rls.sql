@@ -3,7 +3,7 @@
 -- and you can sign in, or the app will show empty data.
 --
 -- What it does
---   1. Turns on row-level security (RLS) for all 38 public tables.
+--   1. Turns on row-level security (RLS) for all 40 public tables.
 --   2. Adds one policy per table: signed-in users can read and write everything
 --      (same as today for you). Anyone using only the public key gets nothing.
 --   3. Stops the public key from calling the 3 database functions the app calls.
@@ -167,6 +167,14 @@ alter table public.tags enable row level security;
 create policy "signed_in_full_access" on public.tags
   for all to authenticated using (true) with check (true);
 
+alter table public.key_dates enable row level security;
+create policy "signed_in_full_access" on public.key_dates
+  for all to authenticated using (true) with check (true);
+
+alter table public.key_date_links enable row level security;
+create policy "signed_in_full_access" on public.key_date_links
+  for all to authenticated using (true) with check (true);
+
 -- 3. Functions the app calls (rename_tag, delete_tag) or could call: signed-in only
 revoke execute on function public.rename_tag(text, text) from public, anon;
 revoke execute on function public.delete_tag(text) from public, anon;
@@ -188,4 +196,4 @@ commit;
 
 -- Undo (if the app breaks after applying): run
 --   alter table public.<table> disable row level security;
--- for each table, or run supabase/rollback/20261125020000_enable_rls_rollback.sql.
+-- for each table, or run supabase/rollback/20261201010000_enable_rls_rollback.sql.

@@ -1,4 +1,4 @@
--- PerfectGame: ROLLBACK for 20261125020000_enable_rls.sql. Puts tables back to open (today's state).
+-- PerfectGame: ROLLBACK for 20261201010000_enable_rls.sql. Puts tables back to open (today's state).
 begin;
 drop policy if exists "signed_in_full_access" on public.statuses;
 alter table public.statuses disable row level security;
@@ -76,6 +76,10 @@ drop policy if exists "signed_in_full_access" on public.intake_stages;
 alter table public.intake_stages disable row level security;
 drop policy if exists "signed_in_full_access" on public.tags;
 alter table public.tags disable row level security;
+drop policy if exists "signed_in_full_access" on public.key_dates;
+alter table public.key_dates disable row level security;
+drop policy if exists "signed_in_full_access" on public.key_date_links;
+alter table public.key_date_links disable row level security;
 grant execute on function public.rename_tag(text, text) to anon;
 grant execute on function public.delete_tag(text) to anon;
 grant execute on function public.epic_release_from_stories(uuid) to anon;
