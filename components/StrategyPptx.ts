@@ -45,9 +45,10 @@ export async function exportStrategiesPptx({strategies,projects,strategyItems,tr
 }
 
 // A strategy's slides added to a deck being built elsewhere (the full-plan export)
-export function addStrategySlides(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,deps,strategyRoles=[],projectRoles=[],people=[],roles=[],teams=[],keyDates=[],keyDateLinks=[]}:any,{roadmap=true,budget=true}:{roadmap?:boolean,budget?:boolean}={}){
+export function addStrategySlides(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,deps,strategyRoles=[],projectRoles=[],people=[],roles=[],teams=[],keyDates=[],keyDateLinks=[]}:any,{roadmap=true,budget=true,byTeam=true}:{roadmap?:boolean,budget?:boolean,byTeam?:boolean}={}){
   const ctx={projects,strategyItems,tracks,goals,deps,teams,keyDates,keyDateLinks}
-  if(roadmap){drawSlide(pptx,strategy,ctx,'tracks');drawSlide(pptx,strategy,ctx,'teams')}
+  // byTeam: also the roadmap with teams as the tracks (left out for one team's own roadmap)
+  if(roadmap){drawSlide(pptx,strategy,ctx,'tracks');if(byTeam)drawSlide(pptx,strategy,ctx,'teams')}
   if(budget)drawBudgetSlides(pptx,strategy,{projects,strategyItems,tracks,strategyRoles,projectRoles,people,roles,teams})
 }
 
