@@ -3532,6 +3532,14 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
   const [dragTooltip,setDragTooltip]=useState(null)
   const [backlogHover,setBacklogHover]=useState(false)
   const ganttRef=useRef(null)
+  // The part of the timeline in view, so a row whose bar is scrolled out of sight can say where it is
+  const [scrollView,setScrollView]=useState({l:0,w:0})
+  const svRaf=useRef<any>(null)
+  const readScrollView=()=>{
+    if(svRaf.current)return
+    svRaf.current=requestAnimationFrame(()=>{svRaf.current=null;const g:any=ganttRef.current;if(g)setScrollView(v=>v.l===g.scrollLeft&&v.w===g.clientWidth?v:{l:g.scrollLeft,w:g.clientWidth})})
+  }
+  useEffect(()=>{readScrollView();window.addEventListener('resize',readScrollView);return()=>window.removeEventListener('resize',readScrollView)},[])
   const depRef=useRef<HTMLDivElement>(null)
   // Dependency lines between projects and items (same table the Strategy roadmap draws)
   const depName=(key:string)=>{const[t,id]=key.split(':');if(t==='project')return projects.find((p:any)=>p.id===id)?.name||'(project)';const it=items.find((i:any)=>i.id===id);return it?`${it.item_id} ${it.name}`:'(item)'}
@@ -3758,6 +3766,20 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
   // so the middle can still be dragged
   const MIN_BAR=28
   const edgeW=(w:number)=>w<48?Math.max(5,Math.floor(w/4)):8
+  // A bar scrolled out of view: a note at that edge of the row with its dates; click to go to it
+  function offscreenHint(s:string|null|undefined,e:string|null|undefined,top:number){
+    if(!s||!e||!scrollView.w)return null
+    const x0=pct(s),x1=Math.max(x0+8,pct(e)+1),vl=scrollView.l,vr=scrollView.l+scrollView.w
+    const side=x0>vr-4?'right':x1<vl+4?'left':null
+    if(!side)return null
+    const fmt=(d:string)=>{const[y,m]=d.split('-').map(Number);return `${MONTHS_SHORT[m-1]} ${y}`}
+    const go=(ev:any)=>{ev.stopPropagation();const g:any=ganttRef.current;if(g)g.scrollTo({left:Math.max(0,x0-Math.min(COL_W,g.clientWidth*0.15)),behavior:'smooth'})}
+    return(
+      <span onClick={go} title="Its bar is outside the part of the timeline in view. Click to scroll to it."
+        style={{position:'absolute',top,left:side==='right'?vr-10:vl+10,transform:side==='right'?'translateX(-100%)':undefined,zIndex:4,cursor:'pointer',
+          fontSize:10,fontWeight:700,color:'#8FA6BC',background:'#0D1B2A',border:'1px solid #3A4A5E',borderRadius:10,padding:'1px 8px',whiteSpace:'nowrap' as const}}>
+        {side==='left'?'◂ ':''}{fmt(s)} → {fmt(e)}{side==='right'?' ▸':''}</span>)
+  }
   function todayPx(){return Math.max(0,Math.min(TOTAL_W,(today.getTime()-totalStart.getTime())/totalMs*TOTAL_W))}
   const isoLocal=(d:Date)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
   const kdPx=(iso:string)=>iso>=isoLocal(totalStart)&&iso<=isoLocal(totalEnd)?pct(iso):null
@@ -4110,7 +4132,8 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
     const itemColor=colorBy==='status'?sc(item.status):(item.roadmap_color||groupColor)
     const leftPx=pct(item.start_date)
     const widthPx=Math.max(MIN_BAR,barPx(item.start_date,item.end_date)),ew=edgeW(widthPx)
-    return(
+    return(<>
+      {offscreenHint(item.start_date,item.end_date,ROW_H/2-9)}
       <div data-dep-key={depKey('item',item.id)} title={`${item.name}\n${item.start_date} → ${item.end_date}`} style={{position:'absolute',top:6,height:28,left:leftPx,width:widthPx,zIndex:3,opacity:isDragging?0.6:isTerminal?0.75:1}}>
         <div className="pg-rs" onMouseDown={e=>startBarDrag(e,item,'left')} style={{position:'absolute',left:0,top:0,bottom:0,width:ew,cursor:'ew-resize',zIndex:5,borderRadius:'4px 0 0 4px'}}/>
         <div draggable onDragStart={e=>{e.dataTransfer.setData('itemId',item.id);e.dataTransfer.effectAllowed='move'}}
@@ -4128,7 +4151,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
         <div className="pg-rs" onMouseDown={e=>startBarDrag(e,item,'right')} style={{position:'absolute',right:0,top:0,bottom:0,width:ew,cursor:'ew-resize',zIndex:5,borderRadius:'0 4px 4px 0'}}/>
         {setDeps&&!isDragging&&<DepHandle k={depKey('item',item.id)}/>}
       </div>
-    )
+    </>)
   }
 
   return(
@@ -4390,7 +4413,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
           {/* Scrollable bar area */}
           <div ref={ganttRef}
             style={{flex:1,overflowX:'auto',overflowY:'auto',position:'relative'}}
-            onScroll={e=>{if(labelRef.current)(labelRef.current as any).scrollTop=e.currentTarget.scrollTop;setSprintPopover(null)}}
+            onScroll={e=>{if(labelRef.current)(labelRef.current as any).scrollTop=e.currentTarget.scrollTop;setSprintPopover(null);readScrollView()}}
             onDragOver={e=>{e.preventDefault();setDraggingProjectOver(true)}}
             onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setDraggingProjectOver(false)}}
             onDrop={async e=>{
@@ -4577,6 +4600,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
                         return<>
                           {thr&&thr!==group.release_month&&relMarker(thr,endD,PARENT_H-9,{label:'ships through',muted:true})}
                           {relMarker(group.release_month,endD,PARENT_H-9,{label:'go-live',kind:'project',x:group})}
+                          {offscreenHint(group.bar_start,group.ongoing?null:group.bar_end,PARENT_H/2-9)}
                         </>
                       })()}
                       {milestones.filter(m=>m.project_id===group.id&&m.date).map(m=>{
@@ -4612,6 +4636,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
                             </div>
                           ):null}
                           {relMarker(e.release_month,x?.e,ROW_H/2,{earlyTop:ROW_H-8,kind:'epic',x:e})}
+                          {x&&offscreenHint(x.s,x.e,ROW_H/2-9)}
                           {!x&&<>
                             {cols.map((col,ci)=><div key={col.key} className="pg-place" onClick={()=>placeAt('epic',e,col)} title={`Place "${e.name}" in ${col.label}`} style={{position:'absolute',top:0,bottom:0,left:ci*COL_W,width:COL_W,zIndex:2}}/>)}
                             <span style={{position:'sticky',left:8,display:'inline-block',marginTop:13,fontSize:10,color:'#7A8FA6',fontStyle:'italic',pointerEvents:'none',zIndex:3}}>◆ {e.name}: no dates — click a column in this row to place it</span>
