@@ -14,7 +14,8 @@ import { TagChips } from './Tags'
 // having no release (e.g. code freeze). Initiatives, epics and stories carry release_month.
 // All epics and stories are planned into a quarter (plan_quarter) and a monthly release; their
 // initiative never changes. Tech debt with no initiative is filed under the team's quarterly
-// Tech Debt initiative ("FY27 Q4 Tech Debt (CX)") so it's costed as OpEx.
+// Tech Debt initiative ("FY27 Q4 TD/SE/Bugs (CX)": tech debt, small enhancements and bugs) so
+// it's costed as OpEx.
 
 const MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
 const TERMINAL=CLOSED_STATUSES
@@ -375,7 +376,7 @@ export function QuarterPlanner({items,setItems,projects,setProjects,epics=[],set
     await updProject(x.id,f)
   }
   async function createBucket(qi:any,t:string){
-    const name=`${qi.label} Tech Debt (${shortOf(t)})`
+    const name=`${qi.label} TD/SE/Bugs (${shortOf(t)})`
     const ex=(projects as any[]).find(p=>p.name.toLowerCase()===name.toLowerCase())
     if(ex){alert(`An initiative called "${name}" already exists.`);return null}
     const{data,error}=await supabase.from('projects').insert({name,team:t,status:'Ready',priority:'P2',rag:'Green',color:'#4A5D72',
