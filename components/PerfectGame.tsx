@@ -3754,6 +3754,10 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
 
   function pct(dateStr){return(new Date(dateStr+'T12:00:00').getTime()-totalStart.getTime())/totalMs*TOTAL_W}
   function barPx(s,e){return Math.max(2,(new Date(e+'T12:00:00').getTime()-totalStart.getTime())/totalMs*TOTAL_W-pct(s))}
+  // Short bars (a few days at Quarter zoom) stay wide enough to grab, with narrower end handles
+  // so the middle can still be dragged
+  const MIN_BAR=28
+  const edgeW=(w:number)=>w<48?Math.max(5,Math.floor(w/4)):8
   function todayPx(){return Math.max(0,Math.min(TOTAL_W,(today.getTime()-totalStart.getTime())/totalMs*TOTAL_W))}
   const isoLocal=(d:Date)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
   const kdPx=(iso:string)=>iso>=isoLocal(totalStart)&&iso<=isoLocal(totalEnd)?pct(iso):null
@@ -3966,13 +3970,13 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
     const lock=showLock&&!early&&!o.muted?pastScopeLock(releases,k,workEnd):null
     const lx=lock&&inRange(lock)?pct(lock):null
     return(<>
-      {lx!=null&&ex!=null&&ex>lx&&<div style={{position:'absolute',top,left:lx,width:ex-lx,borderTop:'2px dashed #E74C3C',zIndex:4,pointerEvents:'none'}}/>}
+      {lx!=null&&ex!=null&&ex>lx&&<div style={{position:'absolute',top:(o.earlyTop??top)+4,left:lx,width:ex-lx,borderTop:'2px dashed #E74C3C',zIndex:2,pointerEvents:'none'}}/>}
       {lx!=null&&<div title={`Ends ${workEnd}, after the ${fmtMonthKey(k)} release's scope lock (${lock}). It needs to be Ready to Release by then, or move to the next release.`}
-        style={{position:'absolute',top:top-8,left:lx,transform:'translateX(-50%)',zIndex:6,background:'rgba(231,76,60,0.18)',border:'1px solid #E74C3C',borderRadius:8,padding:'0 4px',fontSize:9,fontWeight:800,color:'#E74C3C',lineHeight:'15px',whiteSpace:'nowrap' as const}}>🔒 lock</div>}
+        style={{position:'absolute',top:(o.earlyTop??top)-4,left:lx,transform:'translateX(-50%)',zIndex:2,background:'#2A1A1E',border:'1px solid #E74C3C',borderRadius:8,padding:'0 4px',fontSize:8.5,fontWeight:800,color:'#E74C3C',lineHeight:'12px',whiteSpace:'nowrap' as const}}>🔒</div>}
       {ex!=null&&rx>ex+2&&<div style={{position:'absolute',top,left:ex,width:rx-ex,borderTop:`1.5px dashed ${o.muted?'rgba(93,173,226,0.45)':'rgba(93,173,226,0.8)'}`,zIndex:3,pointerEvents:'none'}}/>}
       <div title={`${o.label||'Ships in'} the ${fmtMonthKey(k)} release (${d})${early?' — before the work ends':''}${o.x?'\nDrag to another month to change the release':''}`}
         onMouseDown={o.x?(ev:any)=>{ev.preventDefault();ev.stopPropagation();setRelDrag({kind:o.kind,x:o.x,startX:ev.clientX,baseX:rx,cur:rx})}:undefined}
-        style={{position:'absolute',top:(early&&o.earlyTop!=null?o.earlyTop:top)-8,left:rx,transform:'translateX(-50%)',zIndex:6,background:early?'rgba(231,76,60,0.18)':'#0D1B2A',border:`1px solid ${clr}`,borderRadius:8,
+        style={{position:'absolute',top:(early&&o.earlyTop!=null?o.earlyTop:top)-8,left:rx,transform:'translateX(-50%)',zIndex:dragging?6:2,background:early?'rgba(231,76,60,0.18)':'#0D1B2A',border:`1px solid ${clr}`,borderRadius:8,
           padding:'0 5px',fontSize:9,fontWeight:800,color:clr,whiteSpace:'nowrap' as const,lineHeight:'15px',pointerEvents:'auto',cursor:o.x?(dragging?'grabbing':'ew-resize'):'default',boxShadow:dragging?'0 0 0 2px #5DADE2':undefined}}>
           📦 {o.label?`${o.label} `:''}{dragging?MONTHS_SHORT[Number(relMonthAt(relDrag.cur).split('-')[1])-1]:nm}</div>
     </>)
@@ -4105,10 +4109,10 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
     const isTerminal=ITEM_TERMINAL.includes(item.status)
     const itemColor=colorBy==='status'?sc(item.status):(item.roadmap_color||groupColor)
     const leftPx=pct(item.start_date)
-    const widthPx=barPx(item.start_date,item.end_date)
+    const widthPx=Math.max(MIN_BAR,barPx(item.start_date,item.end_date)),ew=edgeW(widthPx)
     return(
-      <div data-dep-key={depKey('item',item.id)} style={{position:'absolute',top:6,height:28,left:leftPx,width:widthPx,zIndex:3,minWidth:8,opacity:isDragging?0.6:isTerminal?0.75:1}}>
-        <div className="pg-rs" onMouseDown={e=>startBarDrag(e,item,'left')} style={{position:'absolute',left:0,top:0,bottom:0,width:8,cursor:'ew-resize',zIndex:5,borderRadius:'4px 0 0 4px'}}/>
+      <div data-dep-key={depKey('item',item.id)} title={`${item.name}\n${item.start_date} → ${item.end_date}`} style={{position:'absolute',top:6,height:28,left:leftPx,width:widthPx,zIndex:3,opacity:isDragging?0.6:isTerminal?0.75:1}}>
+        <div className="pg-rs" onMouseDown={e=>startBarDrag(e,item,'left')} style={{position:'absolute',left:0,top:0,bottom:0,width:ew,cursor:'ew-resize',zIndex:5,borderRadius:'4px 0 0 4px'}}/>
         <div draggable onDragStart={e=>{e.dataTransfer.setData('itemId',item.id);e.dataTransfer.effectAllowed='move'}}
           onMouseDown={e=>startBarDrag(e,item,'move')}
           title="Drag to reschedule — click the item's name on the left to edit it"
@@ -4121,7 +4125,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
           })()}
           {isBug(item)&&<span style={{marginRight:5,flexShrink:0}}><BugTag item={item} compact/></span>}{item.name}
         </div>
-        <div className="pg-rs" onMouseDown={e=>startBarDrag(e,item,'right')} style={{position:'absolute',right:0,top:0,bottom:0,width:8,cursor:'ew-resize',zIndex:5,borderRadius:'0 4px 4px 0'}}/>
+        <div className="pg-rs" onMouseDown={e=>startBarDrag(e,item,'right')} style={{position:'absolute',right:0,top:0,bottom:0,width:ew,cursor:'ew-resize',zIndex:5,borderRadius:'0 4px 4px 0'}}/>
         {setDeps&&!isDragging&&<DepHandle k={depKey('item',item.id)}/>}
       </div>
     )
@@ -4591,19 +4595,19 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
                     </div>
                     {/* Child rows */}
                     {!isCollapsed&&roadmapRows(group,childItems).map((r:any,idx:number)=>{
-                      if(r.kind==='epic'){const e=r.epic,x=r.ext;return(
+                      if(r.kind==='epic'){const e=r.epic,x=r.ext,w=x?Math.max(MIN_BAR,barPx(x.s,x.e)):0,ew=edgeW(w);return(
                         <div key={'ep'+e.id} style={{height:ROW_H,borderBottom:'1px solid #243447',background:'rgba(224,123,42,0.04)',position:'relative'}}>
                           <div style={{position:'absolute',top:0,bottom:0,left:todayPx(),width:2,background:'#E74C3C',opacity:0.3,zIndex:1,pointerEvents:'none'}}/>
                           <CfShading/>
                           {x?(
                             <div data-dep-key={depKey('epic',e.id)} title={`◆ ${e.name}\n${x.s} → ${x.e}${x.derived?'\nDates from its stories: dragging moves them; stretching gives the epic its own dates':'\nDrag to move it with its stories; drag an end to change its dates'}`}
-                              style={{position:'absolute',top:11,height:18,left:pct(x.s),width:barPx(x.s,x.e),minWidth:8,zIndex:3,boxSizing:'border-box' as const,borderRadius:9,
+                              style={{position:'absolute',top:11,height:18,left:pct(x.s),width:w,zIndex:3,boxSizing:'border-box' as const,borderRadius:9,
                                 background:x.derived?'rgba(224,123,42,0.12)':'rgba(224,123,42,0.7)',border:x.derived?'1.5px dashed #E07B2A':'none',
                                 display:'flex',alignItems:'center',padding:'0 10px',fontSize:10,fontWeight:700,color:x.derived?'#E07B2A':'#fff',overflow:'visible',whiteSpace:'nowrap' as const,opacity:draggingBar===e.id?0.6:ITEM_TERMINAL.includes(e.status)?0.5:1}}>
-                              <div className="pg-rs" onMouseDown={ev=>startDrag(ev,'epic',e,'left',{s:x.s,e:x.e,derived:x.derived})} style={{position:'absolute',left:0,top:0,bottom:0,width:8,cursor:'ew-resize',zIndex:5,borderRadius:'9px 0 0 9px'}}/>
-                              <div onMouseDown={ev=>startDrag(ev,'epic',e,'move',{s:x.s,e:x.e,derived:x.derived})} style={{position:'absolute',left:8,right:8,top:0,bottom:0,cursor:draggingBar===e.id?'grabbing':'grab',zIndex:4}}/>
+                              <div className="pg-rs" onMouseDown={ev=>startDrag(ev,'epic',e,'left',{s:x.s,e:x.e,derived:x.derived})} style={{position:'absolute',left:0,top:0,bottom:0,width:ew,cursor:'ew-resize',zIndex:5,borderRadius:'9px 0 0 9px'}}/>
+                              <div onMouseDown={ev=>startDrag(ev,'epic',e,'move',{s:x.s,e:x.e,derived:x.derived})} style={{position:'absolute',left:ew,right:ew,top:0,bottom:0,cursor:draggingBar===e.id?'grabbing':'grab',zIndex:4}}/>
                               <span style={{overflow:'hidden',textOverflow:'ellipsis',pointerEvents:'none'}}>◆ {e.name}</span>
-                              <div className="pg-rs" onMouseDown={ev=>startDrag(ev,'epic',e,'right',{s:x.s,e:x.e,derived:x.derived})} style={{position:'absolute',right:0,top:0,bottom:0,width:8,cursor:'ew-resize',zIndex:5,borderRadius:'0 9px 9px 0'}}/>
+                              <div className="pg-rs" onMouseDown={ev=>startDrag(ev,'epic',e,'right',{s:x.s,e:x.e,derived:x.derived})} style={{position:'absolute',right:0,top:0,bottom:0,width:ew,cursor:'ew-resize',zIndex:5,borderRadius:'0 9px 9px 0'}}/>
                               {setDeps&&draggingBar!==e.id&&<DepHandle k={depKey('epic',e.id)} size={8}/>}
                             </div>
                           ):null}
