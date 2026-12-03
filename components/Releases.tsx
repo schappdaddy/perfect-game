@@ -75,6 +75,19 @@ export const SCOPE_LOCK_DAYS=14
 export const LOCK_CLR='#48C9B0' // scope-lock lines and labels (teal: apart from releases, key dates and today)
 // A release month's scope lock (none for months with no release)
 export const scopeLockOf=(releases:any[],k:string|null|undefined)=>{const r=releaseOf(releases,k);return r&&!r.no_release?r.scope_lock_date||null:null}
+// Work given a release is due by that release's scope lock, so its end date moves to the lock
+// when it ends after it, or still has the old release's default end (its lock, its date or the
+// end of its month). An earlier end of its own stays. Undated work stays undated.
+export function releaseEndFields(releases:any[],x:any,month:string|null|undefined):{end_date?:string,start_date?:string}{
+  const L=month?scopeLockOf(releases,month):null
+  if(!L||!x?.end_date)return{}
+  const old=x.release_month||null
+  const oldDefaults=old?[scopeLockOf(releases,old),releaseOf(releases,old)?.release_date,lastDay(old)].filter(Boolean):[]
+  if(x.end_date===L||(x.end_date<L&&!oldDefaults.includes(x.end_date)))return{}
+  const f:any={end_date:L}
+  if(x.start_date&&x.start_date>L)f.start_date=`${L.slice(0,7)}-01`
+  return f
+}
 // Work tagged to release k that's planned to end after its scope lock: the lock date, else null
 export const pastScopeLock=(releases:any[],k:string|null|undefined,end:string|null|undefined)=>{const L=scopeLockOf(releases,k);return L&&end&&end>L?L:null}
 const isoLocal=(d:Date)=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`
@@ -337,7 +350,7 @@ export function QuarterPlanner({items,setItems,projects,setProjects,epics=[],set
   // Roadmap dates the planner gives work with no initiative of its own: from its quarter's
   // start to its release (or to the end of the quarter while it has none). Dates set by hand,
   // and the dates of initiative work, are kept.
-  const datesFor=(qi:any,release:string|null)=>({start_date:qi.qStart,end_date:release?(releaseOf(releases,release)?.release_date||lastDay(release)):qi.qEnd})
+  const datesFor=(qi:any,release:string|null)=>({start_date:qi.qStart,end_date:release?(scopeLockOf(releases,release)||releaseOf(releases,release)?.release_date||lastDay(release)):qi.qEnd})
   const plannerDated=(x:any,qi:any)=>!x.start_date||(qi&&(x.start_date===qi.qStart||x.start_date===`${qi.months[2]}-01`))||(x.release_month&&x.start_date===`${x.release_month}-01`)
 
   async function updItem(id:any,fields:any){
@@ -419,6 +432,7 @@ export function QuarterPlanner({items,setItems,projects,setProjects,epics=[],set
     let end:string|null=null
     if(kind==='item'){
       const f:any={plan_quarter:qk,release_month:rel,...dates(x)}
+      if(!('end_date' in f)&&rel!==(x.release_month||null))Object.assign(f,releaseEndFields(releases,x,rel))
       if(td){
         const to=bucket?bucket.name:null
         if(to!==(x.parent_project||null)){f.parent_project=to;f.epic_id=null}
@@ -428,6 +442,7 @@ export function QuarterPlanner({items,setItems,projects,setProjects,epics=[],set
       await updItem(x.id,f);end=f.end_date||x.end_date
     }else{
       const f:any={plan_quarter:qk,release_month:rel,...dates(x)}
+      if(!('end_date' in f)&&rel!==(x.release_month||null))Object.assign(f,releaseEndFields(releases,x,rel))
       if(td){f.project_id=bucket?bucket.id:null;if(bucket&&!x.work_type)f.work_type=epicWorkTypeOf(x);if(bucket?.team&&x.team!==bucket.team)f.team=bucket.team}
       await updEpic(x.id,f);end=f.end_date||x.end_date
       // Its stories follow: same quarter; the epic's release unless they had their own
@@ -437,6 +452,7 @@ export function QuarterPlanner({items,setItems,projects,setProjects,epics=[],set
         const sf:any={plan_quarter:qk,release_month:toQ?stRel:null}
         if(td){sf.parent_project=bucket?bucket.name:null;if(bucket&&!st.work_type)sf.work_type=workTypeOf(st);if(bucket?.team&&st.team!==bucket.team)sf.team=bucket.team}
         if(!home&&open(st)&&plannerDated(st,fromQ))Object.assign(sf,toQ?datesFor(toQ,stRel):{start_date:null,end_date:null})
+        else if(sf.release_month!==(st.release_month||null))Object.assign(sf,releaseEndFields(releases,st,sf.release_month))
         await updItem(st.id,sf)
       }
     }
