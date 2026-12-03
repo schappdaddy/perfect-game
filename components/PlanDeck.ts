@@ -436,6 +436,9 @@ const hexOf=(c:any,d:string)=>(c||('#'+d)).replace('#','').toUpperCase()
 // budget), then each team in turn: its own roadmap, then the detail sections picked. The detail
 // sections aren't built for all teams together. detailTeams: which teams get a section (all by default).
 export async function exportFullPlanPptx({strategy,strategyCtx,plan,sections,fileName,detailTeams}:{strategy:any,strategyCtx:any,plan:PlanInput,sections:FullPlanSections,fileName:string,detailTeams?:string[]}){
+  // Printed from the main area: the roadmap slides use the main roadmap's dates, planning state,
+  // dependencies and staffing; only tracks and groups come from the promoted strategy
+  strategyCtx={...strategyCtx,useMain:true}
   const PptxGenJS=(await import('pptxgenjs')).default
   const pptx=new PptxGenJS()
   pptx.layout='LAYOUT_WIDE'

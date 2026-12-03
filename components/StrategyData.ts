@@ -15,19 +15,23 @@ const workdays=(key:string)=>{const[y,m]=key.split('-').map(Number);let n=0;cons
 const workdaysBetween=(a:string,b:string)=>{let n=0;const d=new Date(a+'T12:00:00'),e=new Date(b+'T12:00:00');while(d<=e){if(d.getDay()!==0&&d.getDay()!==6)n++;d.setDate(d.getDate()+1)};return n}
 const Q_HOURS=520
 
-// The strategy's view of every project, as the Strategy tab shows it
-export function strategyProjects(strategy:any,projects:any[],strategyItems:any[]){
+// The strategy's view of every project, as the Strategy tab shows it. useMain: the main
+// roadmap's dates, planning state and team, with only the strategy's tracks and groups (what the
+// full-plan deck shows, printed from the main area)
+export function strategyProjects(strategy:any,projects:any[],strategyItems:any[],useMain=false){
   const sRows=strategyItems.filter(r=>r.strategy_id===strategy.id&&r.item_type==='project')
   const mainState=(p:any)=>p?.planning_state==='proposed'?'proposed':'planned'
   return projects.filter(p=>(p.space||'work')==='work').map(p=>{
     const r=sRows.find(x=>x.item_id===p.id)
+    if(r&&useMain)return{...p,track_id:r.track_id,planning_state:mainState(p),group_name:r.group_name||null,__row:null}
     return r?{...p,track_id:r.track_id,start_date:r.start_date,end_date:r.end_date,planning_state:r.planning_state||mainState(p),team:r.team??p.team,group_name:r.group_name||null,__row:r}
       :{...p,track_id:null,planning_state:mainState(p),group_name:null,__row:null}
   })
 }
 
-export function strategyBudget(strategy:any,{projects,strategyItems,tracks,strategyRoles,projectRoles,people,roles}:any){
-  const live=strategyProjects(strategy,projects,strategyItems)
+export function strategyBudget(strategy:any,{projects,strategyItems,tracks,strategyRoles,projectRoles,people,roles,useMain=false}:any){
+  // useMain: main-roadmap dates and staffing (no __row, so rosters are the initiatives' own)
+  const live=strategyProjects(strategy,projects,strategyItems,useMain)
   const fys:number[]=[];for(let f=strategy.start_fy;f<=strategy.end_fy;f++)fys.push(f)
   const winStartAbs=(strategy.start_fy-1)*12+3
   const winStart=monthStartISO(winStartAbs),winEnd=monthEndISO(winStartAbs+fys.length*12-1)
