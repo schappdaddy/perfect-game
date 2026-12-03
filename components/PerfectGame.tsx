@@ -20,7 +20,7 @@ import TeamPrep from './TeamPrep'
 import { ReadinessPips } from './Readiness'
 import { TaskPanel, NotesEditor, NotesToolbar, WeekNotes, NoteMentions } from './DeskNotebook'
 import WorkQuickView from './WorkQuickView'
-import { useKeyDates, KeyDateLines, KeyDateFlags } from './KeyDates'
+import { useKeyDates, KeyDateLines, KeyDateFlags, KeyDateForm, fmtKeyDate } from './KeyDates'
 
 const T = {
   navy:'#0D1B2A',navyMid:'#162436',navyLt:'#1E3048',
@@ -3383,7 +3383,8 @@ const sorted=items.filter(i=>!isItemDone(i)).sort((a,b)=>{
 // ── ROADMAP ───────────────────────────────────────────────────────────────
 function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,tasks=[],setTasks,sprints=[],itemAssignments=[],projectRoles=[],people=[],roles=[],onOpenProject,deps=[],setDeps,releases=[],setReleases,epics=[],setEpics,strategies=[],tracks=[],trackGoals=[],strategyItems=[]}:{strategies?:any[],tracks?:any[],trackGoals?:any[],strategyItems?:any[],items:any[],projects:any[],setItems:any,setProjects:any,milestones:any[],setMilestones?:any,tasks?:any[],setTasks?:any,sprints?:any[],itemAssignments?:any[],projectRoles?:any[],people?:any[],roles?:any[],onOpenProject?:(p:any)=>void,deps?:any[],setDeps?:any,releases?:any[],setReleases?:any,epics?:any[],setEpics?:any}) {
   const [showSprints,setShowSprints]=useState(false)
-  const {keyDates}=useKeyDates() // shared key dates (store openings…), managed on the Strategy tab
+  const {keyDates,addKeyDate,updKeyDate,delKeyDate}=useKeyDates() // shared key dates (store openings…), same as on the Strategy tab
+  const [kdEdit,setKdEdit]=useState<string|null>(null) // 'new', or the id of the key date being edited
   const [showReleases,setShowReleasesState]=useState<boolean>(()=>{try{return localStorage.getItem('pg_rm_releases')!=='0'}catch{return true}})
   const setShowReleases=(v:boolean)=>{setShowReleasesState(v);try{localStorage.setItem('pg_rm_releases',v?'1':'0')}catch{}}
   // Scope locks: lines, flags and the past-lock count (on by default)
@@ -4261,6 +4262,8 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
           <option value="lock">Snap to scope locks</option>
           <option value="release">Snap to releases</option>
         </select>
+        <button onClick={()=>setKdEdit('new')} title="Add a key date: a company milestone (e.g. a store opening) shown on every roadmap and strategy"
+          style={{background:'none',border:'1px solid #243447',borderRadius:6,color:'#B07CE0',fontSize:11,fontWeight:700,padding:'3px 8px',cursor:'pointer'}}>◆ Key date</button>
         {showReleases&&setReleases&&<button onClick={()=>setRelMgr(true)} style={{background:'none',border:'1px solid #243447',borderRadius:6,color:'#C8C8D4',fontSize:11,padding:'3px 8px',cursor:'pointer'}}>📦 Set dates</button>}
         {!mobileR&&<div style={{display:'flex',alignItems:'center',gap:6}}>
           <span style={{fontSize:12,color:'#7A8FA6'}}>Zoom</span>
@@ -4591,7 +4594,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
 
               {keyDates.length>0&&(
                 <div style={{position:'sticky' as const,top:36+(showSprints&&sprintBands.length>0?24:0)+(showReleases&&relMarks.length>0?REL_H:0),zIndex:9,height:0}}>
-                  <div style={{position:'absolute',left:0,top:2,width:TOTAL_W,height:20}}><KeyDateFlags keyDates={keyDates} x={kdPx} height={20}/></div>
+                  <div style={{position:'absolute',left:0,top:2,width:TOTAL_W,height:20}}><KeyDateFlags keyDates={keyDates} x={kdPx} height={20} selected={kdEdit} onClick={(k:any)=>setKdEdit(k.id)}/></div>
                 </div>
               )}
 
@@ -4863,6 +4866,25 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
           teams={roadmapTeams} itemStatuses={statusesFor(sp)} epicStatuses={epicStatusesFor(sp)} priorities={PRIORITIES} efforts={['XS',...EFFORTS]}
           setItemStatus={(id:string,v:string)=>applyItemStatus(items,setItems,id,v)} newItemId={()=>nextItemId(items)} firstStatus={firstStatus(sp)}
           onOpen={(k:any,id:string)=>setQuickWork({kind:k,id})} onOpenProject={(pr:any)=>{setQuickWork(null);setQuickProject(pr)}} onClose={()=>setQuickWork(null)}/>
+      })()}
+      {kdEdit&&(()=>{
+        const k=kdEdit==='new'?null:keyDates.find((x:any)=>x.id===kdEdit)
+        if(kdEdit!=='new'&&!k)return null
+        return(
+          <div onClick={()=>setKdEdit(null)} style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.6)',zIndex:250,display:'flex',alignItems:'center',justifyContent:'center'}}>
+            <div onClick={e=>e.stopPropagation()} style={{background:'#162436',border:'1px solid #243447',borderRadius:12,width:400,maxWidth:'94vw',padding:16,boxSizing:'border-box' as const}}>
+              <div style={{display:'flex',alignItems:'center',marginBottom:6}}>
+                <span style={{fontSize:15,fontWeight:800,color:'#F4F6F8'}}><span style={{color:k?.color||'#B07CE0'}}>◆</span> {k?k.name:'New key date'}</span>
+                <button onClick={()=>setKdEdit(null)} style={{marginLeft:'auto',background:'none',border:'none',color:'#7A8FA6',fontSize:18,cursor:'pointer',lineHeight:1}}>✕</button>
+              </div>
+              <div style={{fontSize:11,color:'#7A8FA6',marginBottom:12,lineHeight:1.45}}>{k?`${fmtKeyDate(k.date)} · `:''}A company milestone, like a store opening. It shows on every roadmap and strategy. Link the initiatives driving toward it on the Strategy tab, to be warned when one would finish late.</div>
+              <KeyDateForm key={kdEdit} initial={k||undefined} saveLabel={k?'Save':'Add'} onCancel={()=>setKdEdit(null)}
+                onSave={async(f:any)=>{if(k)await updKeyDate(k.id,{name:f.name.trim(),date:f.date,color:f.color,note:f.note.trim()||null});else await addKeyDate(f);setKdEdit(null)}}/>
+              {k&&<button onClick={async()=>{if(confirm(`Delete the key date "${k.name}"?\n\nIt's removed from every roadmap and strategy, with its links.`)){await delKeyDate(k.id);setKdEdit(null)}}}
+                style={{marginTop:10,width:'100%',background:'transparent',color:'#E74C3C',border:'1px solid rgba(231,76,60,0.4)',borderRadius:5,padding:'6px 0',fontSize:12,cursor:'pointer'}}>Delete key date</button>}
+            </div>
+          </div>
+        )
       })()}
       {/* Backlog item detail modal */}
       {detailItem&&(
