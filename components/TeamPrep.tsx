@@ -49,7 +49,13 @@ export default function TeamPrep(props:any){
   const setAllStories=(v:boolean)=>{setAllStoriesS(v);setOpenEp({});try{localStorage.setItem('pg_team_prep_stories',v?'1':'0')}catch{}}
   const [openEp,setOpenEp]=useState<Record<string,boolean>>({})
   const [showEpics,setShowEpicsS]=useState<boolean>(()=>{try{return localStorage.getItem('pg_team_prep_epics')!=='0'}catch{return true}})
-  const setShowEpics=(v:boolean)=>{setShowEpicsS(v);try{localStorage.setItem('pg_team_prep_epics',v?'1':'0')}catch{}}
+  // Each initiative's epics can be opened or closed on its own (▸/▾, remembered); the "Epics on
+  // roadmap" checkbox opens or closes them all
+  const [epOpen,setEpOpenS]=useState<Record<string,boolean>>(()=>{try{return JSON.parse(localStorage.getItem('pg_team_prep_ep_open')||'{}')}catch{return{}}})
+  const saveEpOpen=(v:Record<string,boolean>)=>{setEpOpenS(v);try{localStorage.setItem('pg_team_prep_ep_open',JSON.stringify(v))}catch{}}
+  const setShowEpics=(v:boolean)=>{setShowEpicsS(v);saveEpOpen({});try{localStorage.setItem('pg_team_prep_epics',v?'1':'0')}catch{}}
+  const epicsOpen=(id:string)=>epOpen[id]??showEpics
+  const toggleEpics=(id:string)=>saveEpOpen({...epOpen,[id]:!epicsOpen(id)})
   const start=nextQ(cur.fy,cur.q,startN)
   const m=planModel({items,epics,projects,releases,milestones,mTypes,sprints,start,team,wt:'all',teams,workTypeOf,epicWorkTypeOf})
   const months=m.quarters.flatMap((q:any)=>q.months)
@@ -105,12 +111,16 @@ export default function TeamPrep(props:any){
           const all=[...pe.flatMap((x:any)=>x.ss),...loose],allDone=all.filter((i:any)=>isDone(i.status)).length
           const qBand=(qk:string|null)=>{const qi=m.quarters.findIndex((q:any)=>q.qk===qk);return qi<0?null:{left:qi*25,width:25}}
           return(<div key={p.id} style={{display:'contents'}}>
-            <div onClick={()=>onOpenProject?.(p)} title="Open this initiative" style={{padding:'5px 8px 5px 0',cursor:'pointer',borderBottom:'1px solid #1C2C3F',minWidth:0}}>
+            <div onClick={()=>onOpenProject?.(p)} title="Open this initiative" style={{padding:'5px 8px 5px 0',cursor:'pointer',borderBottom:'1px solid #1C2C3F',minWidth:0,display:'grid',gridTemplateColumns:'16px minmax(0,1fr)',columnGap:2}}>
+              {pe.length>0?<button onClick={ev=>{ev.stopPropagation();toggleEpics(p.id)}} title={`${epicsOpen(p.id)?'Hide':'Show'} its ${pe.length} epic${pe.length!==1?'s':''}`}
+                style={{background:'none',border:'none',color:'#E07B2A',cursor:'pointer',fontSize:10,padding:0,lineHeight:'15px',alignSelf:'start'}}>{epicsOpen(p.id)?'▾':'▸'}</button>:<span/>}
+              <div style={{minWidth:0}}>
               <div style={{overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis',color:'#F4F6F8',fontWeight:700}}><span style={{color:'#C8973A'}}>◈</span> {p.name} <span style={{color:'#7A8FA6',fontWeight:400,fontSize:10}}>{wt!=='new'?(WT_LABEL as any)[wt]:''}</span></div>
               <div style={{display:'flex',alignItems:'center',gap:6,marginTop:2}}>
                 <Pill s={p.status} size={8.5}/>
                 <span style={{fontSize:9.5,color:'#7A8FA6'}}>{pe.length} epic{pe.length!==1?'s':''}{loose.length?` · ${loose.length} without an epic`:''}</span>
                 <Done n={all.length} done={allDone}/>
+              </div>
               </div>
             </div>
             <div style={{position:'relative',height:42,borderBottom:'1px solid #1C2C3F',background:'repeating-linear-gradient(90deg,transparent 0,transparent calc(25% - 1px),#243447 calc(25% - 1px),#243447 25%)'}}>
@@ -119,18 +129,22 @@ export default function TeamPrep(props:any){
               {thr&&thr!==p.release_month&&<span title={`Its work ships through the ${fmtMonthKey(thr)} release`} style={{position:'absolute',top:4,left:`${pos(relDate(thr))}%`,transform:'translateX(-50%)',fontSize:9,fontWeight:800,color:'#5DADE2',border:'1px dashed #5DADE2',background:'#0D1B2A',borderRadius:8,padding:'0 5px',whiteSpace:'nowrap' as const}}>📦 through {MONTHS[Number(thr.split('-')[1])-1]}</span>}
               {p.release_month&&months.includes(p.release_month)&&<span title={`Goes live in the ${fmtMonthKey(p.release_month)} release`} style={{position:'absolute',top:4,left:`${pos(relDate(p.release_month))}%`,transform:'translateX(-50%)',fontSize:9,fontWeight:800,color:'#0D1B2A',background:'#C8973A',borderRadius:8,padding:'0 5px',whiteSpace:'nowrap' as const}}>◈ go-live {MONTHS[Number(p.release_month.split('-')[1])-1]}</span>}
             </div>
-            {showEpics&&pe.map(({e,ss,rel,done}:any)=>{const b=qBand(e.plan_quarter);return(<div key={e.id} style={{display:'contents'}}>
-              <div title={e.name} style={{padding:'3px 8px 3px 16px',borderBottom:'1px solid #16263A',display:'flex',alignItems:'center',gap:5,minWidth:0,background:'rgba(224,123,42,0.03)'}}>
-                <span style={{color:'#E07B2A',fontSize:9,flexShrink:0}}>◆</span>
-                <span style={{flex:1,minWidth:0,overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis',color:'#C8D4E0',fontSize:10.5}}>{e.name}</span>
-                <Pill s={e.status} size={8}/>
-                {ss.length>0&&<Done n={ss.length} done={done} w={30}/>}
+            {epicsOpen(p.id)&&pe.map(({e,ss,rel,done}:any)=>{const b=qBand(e.plan_quarter);return(<div key={e.id} style={{display:'contents'}}>
+              {/* Name on its own (up to two lines), then status and progress underneath, always in the same place */}
+              <div title={e.name} style={{padding:'4px 8px 4px 18px',borderBottom:'1px solid #16263A',minWidth:0,background:'rgba(224,123,42,0.03)',display:'grid',gridTemplateColumns:'12px minmax(0,1fr)',columnGap:3}}>
+                <span style={{color:'#E07B2A',fontSize:9,lineHeight:'14px'}}>◆</span>
+                <span style={{color:'#C8D4E0',fontSize:10.5,lineHeight:'14px',display:'-webkit-box',WebkitLineClamp:2,WebkitBoxOrient:'vertical' as const,overflow:'hidden',wordBreak:'break-word' as const}}>{e.name}</span>
+                <span/>
+                <span style={{display:'flex',alignItems:'center',gap:8,marginTop:3}}>
+                  <Pill s={e.status} size={8}/>
+                  {ss.length>0?<Done n={ss.length} done={done} w={40}/>:<span style={{fontSize:9,color:'#5B6B7E'}}>no stories</span>}
+                </span>
               </div>
-              <div style={{position:'relative',height:22,borderBottom:'1px solid #16263A',background:'repeating-linear-gradient(90deg,rgba(224,123,42,0.03) 0,rgba(224,123,42,0.03) calc(25% - 1px),#1C2C3F calc(25% - 1px),#1C2C3F 25%)'}}>
-                {b&&<div title={`Planned in ${String(e.plan_quarter).replace('-',' ')}`} style={{position:'absolute',top:8,height:6,left:`${b.left}%`,width:`${b.width}%`,background:isDone(e.status)?'rgba(39,174,96,0.45)':'rgba(224,123,42,0.35)',borderRadius:3}}/>}
+              <div style={{position:'relative',minHeight:22,borderBottom:'1px solid #16263A',background:'repeating-linear-gradient(90deg,rgba(224,123,42,0.03) 0,rgba(224,123,42,0.03) calc(25% - 1px),#1C2C3F calc(25% - 1px),#1C2C3F 25%)'}}>
+                {b&&<div title={`Planned in ${String(e.plan_quarter).replace('-',' ')}`} style={{position:'absolute',top:'calc(50% - 3px)',height:6,left:`${b.left}%`,width:`${b.width}%`,background:isDone(e.status)?'rgba(39,174,96,0.45)':'rgba(224,123,42,0.35)',borderRadius:3}}/>}
                 {rel.filter((k:string)=>months.includes(k)).map((k:string,ix:number,arr:string[])=>(
-                  <span key={k} title={`${ss.filter((i:any)=>(i.release_month||e.release_month)===k).length} of its stories ship in the ${fmtMonthKey(k)} release${arr.length>1?` (part ${ix+1} of ${arr.length})`:''}`} style={{position:'absolute',top:3,left:`${pos(relDate(k))}%`,transform:'translateX(-50%)',fontSize:8.5,fontWeight:800,color:'#5DADE2',background:'#0D1B2A',border:'1px solid #5DADE2',borderRadius:7,padding:'0 4px',whiteSpace:'nowrap' as const}}>📦 {MONTHS[Number(k.split('-')[1])-1]}</span>))}
-                {!b&&!rel.some((k:string)=>months.includes(k))&&<span style={{position:'absolute',left:6,top:4,fontSize:9,color:'#5B6B7E',fontStyle:'italic'}}>{e.plan_quarter||rel.length?'outside these quarters':'not planned yet'}</span>}
+                  <span key={k} title={`${ss.filter((i:any)=>(i.release_month||e.release_month)===k).length} of its stories ship in the ${fmtMonthKey(k)} release${arr.length>1?` (part ${ix+1} of ${arr.length})`:''}`} style={{position:'absolute',top:'calc(50% - 8px)',left:`${pos(relDate(k))}%`,transform:'translateX(-50%)',fontSize:8.5,fontWeight:800,color:'#5DADE2',background:'#0D1B2A',border:'1px solid #5DADE2',borderRadius:7,padding:'0 4px',whiteSpace:'nowrap' as const}}>📦 {MONTHS[Number(k.split('-')[1])-1]}</span>))}
+                {!b&&!rel.some((k:string)=>months.includes(k))&&<span style={{position:'absolute',left:6,top:'calc(50% - 7px)',fontSize:9,color:'#5B6B7E',fontStyle:'italic'}}>{e.plan_quarter||rel.length?'outside these quarters':'not planned yet'}</span>}
               </div>
             </div>)})}
           </div>)
