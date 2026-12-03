@@ -19,6 +19,7 @@ import { FullPlanButton } from './FullPlanExport'
 import TeamPrep from './TeamPrep'
 import { ReadinessPips } from './Readiness'
 import { TaskPanel, NotesEditor, NotesToolbar, WeekNotes, NoteMentions } from './DeskNotebook'
+import WorkQuickView from './WorkQuickView'
 import { useKeyDates, KeyDateLines, KeyDateFlags } from './KeyDates'
 
 const T = {
@@ -3419,6 +3420,8 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
   // instead of navigating away. A "Full Details →" link inside it still reaches the
   // complete ProjectDetail panel (budget, CCRs, tasks) for anything deeper.
   const [quickProject,setQuickProject]=useState<any>(null)
+  // Quick view for an epic, story or bug (same idea as the initiative's): {kind:'epic'|'item', id}
+  const [quickWork,setQuickWork]=useState<{kind:'epic'|'item',id:string}|null>(null)
   async function updateQuickProject(fields:any){
     if(!quickProject)return
     const wasTerminal=PROJECT_TERMINAL.includes(quickProject.status)
@@ -4382,7 +4385,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
                       if(r.kind==='epic'){const e=r.epic,closed=epicClosed(e.id);return(
                         <div key={'ep'+e.id} title={`Epic: ${e.name}`} style={{height:ROW_H,borderBottom:'1px solid #243447',background:'rgba(224,123,42,0.06)',borderLeft:'3px solid #E07B2A',display:'flex',alignItems:'center',padding:'0 8px 0 14px',gap:6}}>
                           {r.count>0?<button onClick={()=>toggleEpic(e.id)} title={`${closed?'Show':'Hide'} its ${r.count} stor${r.count===1?'y':'ies'}`} style={{background:'none',border:'none',cursor:'pointer',color:'#E07B2A',fontSize:10,padding:'2px',width:14,flexShrink:0}}>{closed?'▶':'▼'}</button>:<span style={{width:14,flexShrink:0}}/>}
-                          <div style={{overflow:'hidden',flex:1,minWidth:0}}>
+                          <div onClick={()=>setQuickWork({kind:'epic',id:e.id})} title="Click for quick edits to this epic" style={{overflow:'hidden',flex:1,minWidth:0,cursor:'pointer'}}>
                             <div style={{fontSize:11,fontWeight:700,color:'#F4F6F8',overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis'}}><span style={{color:'#E07B2A'}}>◆</span> {e.name}</div>
                             <div style={{display:'flex',alignItems:'center',gap:5,fontSize:9,color:'#7A8FA6',whiteSpace:'nowrap' as const}}>
                               <span style={{flex:1,minWidth:0,overflow:'hidden',textOverflow:'ellipsis'}}>EPIC · {r.count} stor{r.count===1?'y':'ies'} · <span style={{color:sc(e.status),fontWeight:700}}>{e.status||'Backlog'}</span></span>
@@ -4394,8 +4397,8 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
                       const item=r.item
                       const isViolation=!!group.violations.find((v:any)=>v.id===item.id)
                       return(
-                        <div key={item.id} onClick={()=>{setEditing(item);setEditForm({name:item.name,start_date:item.start_date,end_date:item.end_date,roadmap_color:item.roadmap_color||rc,status:item.status||'',priority:item.priority||'',effort:item.effort||''})}}
-                          title="Click to edit this item"
+                        <div key={item.id} onClick={()=>setQuickWork({kind:'item',id:item.id})}
+                          title={`Click for quick edits to this ${isBug(item)?'bug':'story'}`}
                           style={{height:ROW_H,borderBottom:'1px solid #243447',background:isViolation?'rgba(192,57,43,0.05)':idx%2===0?'#0D1B2A':'#111D2C',display:'flex',alignItems:'center',padding:r.inEpic?'0 8px 0 40px':'0 8px 0 28px',gap:6,cursor:'pointer',borderLeft:r.inEpic?'3px solid rgba(224,123,42,0.35)':undefined}}>
                           <div style={{width:1,height:20,background:'#243447',flexShrink:0}}/>
                           <span style={{background:pc(item.priority).bg,color:'#fff',padding:'1px 5px',borderRadius:3,fontSize:9,fontWeight:700,flexShrink:0}}>{item.priority}</span>
@@ -4424,7 +4427,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
                     </div>
                   </div>
                   {!getCollapsed()['__orphans']&&orphans.map((item,idx)=>(
-                    <div key={item.id} style={{height:ROW_H,borderBottom:'1px solid #243447',background:idx%2===0?'#0D1B2A':'#111D2C',display:'flex',alignItems:'center',padding:'0 8px 0 28px',gap:6}}>
+                    <div key={item.id} onClick={()=>setQuickWork({kind:'item',id:item.id})} title={`Click for quick edits to this ${isBug(item)?'bug':'story'}`} style={{height:ROW_H,borderBottom:'1px solid #243447',background:idx%2===0?'#0D1B2A':'#111D2C',display:'flex',alignItems:'center',padding:'0 8px 0 28px',gap:6,cursor:'pointer'}}>
                       <span style={{background:pc(item.priority).bg,color:'#fff',padding:'1px 5px',borderRadius:3,fontSize:9,fontWeight:700}}>{item.priority}</span>
                       <div style={{overflow:'hidden'}}>
                         <div style={{fontSize:11,color:'#C8C8D4',overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis',maxWidth:140}}>{rt(item.request_type)} {item.name}</div>
@@ -4848,6 +4851,14 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
           </div>
         </div>
       )}
+      {quickWork&&(()=>{
+        const qx:any=quickWork.kind==='epic'?(epics as any[]).find((e:any)=>e.id===quickWork.id):items.find((i:any)=>i.id===quickWork.id)
+        const sp=spaceOf(qx)
+        return <WorkQuickView key={quickWork.kind+quickWork.id} kind={quickWork.kind} id={quickWork.id} items={items} setItems={setItems} epics={epics as any[]} setEpics={setEpics||(()=>{})} projects={projects} releases={releases}
+          teams={roadmapTeams} itemStatuses={statusesFor(sp)} epicStatuses={epicStatusesFor(sp)} priorities={PRIORITIES} efforts={['XS',...EFFORTS]}
+          setItemStatus={(id:string,v:string)=>applyItemStatus(items,setItems,id,v)} newItemId={()=>nextItemId(items)} firstStatus={firstStatus(sp)}
+          onOpen={(k:any,id:string)=>setQuickWork({kind:k,id})} onOpenProject={(pr:any)=>{setQuickWork(null);setQuickProject(pr)}} onClose={()=>setQuickWork(null)}/>
+      })()}
       {/* Backlog item detail modal */}
       {detailItem&&(
         <div onClick={()=>setDetailItem(null)} style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.6)',zIndex:200,display:'flex',alignItems:'center',justifyContent:'center'}}>
