@@ -432,7 +432,10 @@ export function addTechDebtSlides(pptx:any,m:any,sub:string){
 }
 const hexOf=(c:any,d:string)=>(c||('#'+d)).replace('#','').toUpperCase()
 
-export async function exportFullPlanPptx({strategy,strategyCtx,plan,sections,fileName}:{strategy:any,strategyCtx:any,plan:PlanInput,sections:FullPlanSections,fileName:string}){
+// All teams: first the whole company (the roadmap by track and with teams as tracks, and the
+// budget), then each team in turn: its own roadmap, then the detail sections picked. The detail
+// sections aren't built for all teams together. detailTeams: which teams get a section (all by default).
+export async function exportFullPlanPptx({strategy,strategyCtx,plan,sections,fileName,detailTeams}:{strategy:any,strategyCtx:any,plan:PlanInput,sections:FullPlanSections,fileName:string,detailTeams?:string[]}){
   const PptxGenJS=(await import('pptxgenjs')).default
   const pptx=new PptxGenJS()
   pptx.layout='LAYOUT_WIDE'
@@ -449,59 +452,81 @@ export async function exportFullPlanPptx({strategy,strategyCtx,plan,sections,fil
   const parts:string[]=[]
   if(strategy&&(sections.roadmap||sections.budget))parts.push('Strategy')
   if(sections.quarters)parts.push('Quarter plan');if(sections.releases)parts.push('Release plan');if(sections.calendar)parts.push('Release calendar');if(sections.epics)parts.push('Epics');if(sections.techdebt)parts.push('Tech debt');if(sections.sprints)parts.push('Sprints');if(sections.unplanned)parts.push('Not planned yet');if(sections.readiness)parts.push('Readiness')
-  titleSlide(pptx,m.ALL?'The plan':`${plan.team} plan`,[strategy?`Strategy: ${strategy.name}`:'',`Planning ${range} · ${who} · ${wtl}`,parts.join('  →  '),`Exported ${stamp}`].filter(Boolean))
+  const want=detailTeams&&detailTeams.length?detailTeams:(plan.teams||[])
+  const order=m.ALL
+    ?[strategy&&(sections.roadmap||sections.budget)?`All teams: ${[sections.roadmap?'roadmap':'',sections.budget?'budget':''].filter(Boolean).join(' and ')}`:'',
+      `Then each team (${want.join(', ')}): ${[sections.roadmap&&strategy?'roadmap':'',...parts.filter(x=>x!=='Strategy').map(x=>x.toLowerCase())].filter(Boolean).join(', ')}`].filter(Boolean).join('\n')
+    :parts.join('  →  ')
+  titleSlide(pptx,m.ALL?'The plan':`${plan.team} plan`,[strategy?`Strategy: ${strategy.name}`:'',`Planning ${range} · ${who} · ${wtl}`,order,`Exported ${stamp}`].filter(Boolean))
   let n=0
   if(strategy&&(sections.roadmap||sections.budget)){
-    sectionSlide(pptx,++n,'Strategy',`${strategy.name}: ${[sections.roadmap?'the roadmap by track and by team':'',sections.budget?'the budget and capacity':''].filter(Boolean).join(', and ')}.`)
+    sectionSlide(pptx,++n,m.ALL?'All teams':'Strategy',`${strategy.name}: ${[sections.roadmap?'the roadmap by track and with the teams as tracks':'',sections.budget?'the budget and capacity':''].filter(Boolean).join(', and ')}.${m.ALL?' Then each team\'s own plan.':''}`)
     addStrategySlides(pptx,strategy,strategyCtx,{roadmap:sections.roadmap,budget:sections.budget})
   }
-  if(sections.quarters){
-    sectionSlide(pptx,++n,'Quarter plan',`What's worked on in each quarter, ${range}: milestones, initiative go-lives, and the epics and stories planned.`)
-    m.quarterSlides.forEach(q=>drawBoard(pptx,'Quarter plan',`${q.label} · ${sub}`,q.cols,q.opts))
+  // The detail sections for one plan model (all of one team's work, or a single-team deck).
+  // div: a numbered section divider (single-team deck) or nothing (inside a team's section).
+  const addDetail=(m:any,plan:PlanInput,sub:string,range:string,div:(title:string,blurb:string)=>void)=>{
+    if(sections.quarters){
+      div('Quarter plan',`What's worked on in each quarter, ${range}: milestones, initiative go-lives, and the epics and stories planned.`)
+      m.quarterSlides.forEach(q=>drawBoard(pptx,'Quarter plan',`${q.label} · ${sub}`,q.cols,q.opts))
+    }
+    if(sections.releases){
+      div('Release plan','What ships in each monthly release, one slide per quarter, and what is planned but not in a release yet.')
+      if(m.releaseSlides.length)m.releaseSlides.forEach(r=>drawBoard(pptx,'Release plan',`${r.label} · ${sub}`,r.cols,r.opts))
+      else drawBoard(pptx,'Release plan',sub,[])
+    }
+    if(sections.calendar){
+      div('Release calendar','Each month\'s release across the fiscal year: initiatives going live, and the epics and stories shipping in it.')
+      for(const fy of m.calendarFys)calendarSlide(pptx,m,fy,plan.releases,sub)
+    }
+    if(sections.epics){
+      const eb=m.epicBreakdown as any[],tot=eb.reduce((s,x)=>s+x.total,0),inn=eb.reduce((s,x)=>s+x.inPlan,0)
+      div('Epics',`${eb.length} epic${eb.length!==1?'s':''}: ${inn} of ${tot} of their stories and bugs are in the plan. Each epic's initiative, status, quarter, release and how much of it is in.`)
+      addEpicSlides(pptx,m,sub)
+    }
+    if(sections.techdebt){
+      div('Tech debt backlog',`Tech-debt stories and bugs not in a release yet (${(m.tdBacklog as any[]).length}). Those in a release are on the release slides, inside their epics.`)
+      addTechDebtSlides(pptx,m,sub)
+    }
+    if(sections.sprints){
+      div('Sprints','For each release, each team\'s sprints and what\'s in them, and what\'s planned for the release but not in a sprint yet. Work in a sprint that isn\'t planned for that release is flagged.')
+      if(m.sprintSlides.length)m.sprintSlides.forEach(s=>drawBoard(pptx,'Sprints',`${s.label} · ${sub}`,s.cols))
+      else drawBoard(pptx,'Sprints',`No sprints in ${range}`,[])
+    }
+    if(sections.unplanned){
+      div('Not planned yet',`${m.undatedInits.length} initiative${m.undatedInits.length!==1?'s':''} with no dates or release, and ${m.unplannedRows.length} epic${m.unplannedRows.length!==1?'s':''} and stor${m.unplannedRows.length===1?'y':'ies'} with no quarter.`)
+      tableSlides(pptx,'Initiatives not on the roadmap',`No dates or release · ${sub}`,['Initiative','Team','Work type','Status','Priority','Epics','Stories'],[4.6,1.1,1.3,1.6,1.1,1.1,1.1],
+        m.undatedInits.map((p:any)=>({cells:[p.name,shortOf(p.team)||'',WTS[workTypeOfProject(p)]||'',p.status||'',p.priority||'',String(plan.epics.filter((e:any)=>e.project_id===p.id&&!TERMINAL.includes(e.status)).length),String(plan.items.filter((i:any)=>i.parent_project===p.name&&!TERMINAL.includes(i.status)).length)]})))
+      tableSlides(pptx,'Work with no quarter',`Epics and stories not planned yet, by initiative and priority · ${sub}`,['Kind','ID','Name','Team','Work type','Priority','Status'],[0.8,1.0,5.6,0.8,1.2,0.9,1.6],
+        m.unplannedRows.map(r=>({group:r.group,cells:[r.kind,r.ref,(r.child?'   ↳ ':'')+r.name,r.team,r.wt,r.priority,r.status]})),2)
+    }
+    if(sections.readiness){
+      const ready=(st:any)=>st==='approved'||st==='na'
+      const SL:any={'':'Not started',draft:'Draft',review:'In review',approved:'Approved',na:'Not needed'}
+      const all=m.readiness.flatMap((r:any)=>r.rows)
+      const both=all.filter((r:any)=>ready(r.x.prd_status)&&ready(r.x.design_status)).length
+      div('Readiness',`PRD and Design approvals of the planned work: ${both} of ${all.length} ready (${all.length?Math.round(both/all.length*100):100}%). Approved or not needed counts as ready.`)
+      const pctS=(a:number,b:number)=>b?`${Math.round(a/b*100)}%`:'—'
+      tableSlides(pptx,'Readiness by quarter',`PRD and Design approved · ${sub}`,['Quarter','Planned','PRD ready','Design ready','Both ready','Not ready'],[2.2,1.6,2,2,2,2],
+        m.readiness.map((r:any)=>{const t=r.rows.length,p=r.rows.filter((z:any)=>ready(z.x.prd_status)).length,d=r.rows.filter((z:any)=>ready(z.x.design_status)).length,b=r.rows.filter((z:any)=>ready(z.x.prd_status)&&ready(z.x.design_status)).length
+          return{cells:[r.qi.label,String(t),`${p} · ${pctS(p,t)}`,`${d} · ${pctS(d,t)}`,`${b} · ${pctS(b,t)}`,String(t-b)]}}),0)
+      tableSlides(pptx,'Not ready yet',`Planned work whose PRD or Design isn't approved, by quarter · ${sub}`,['Kind','Name','Initiative','Team','PRD','Design'],[0.9,4.6,2.6,0.7,1.25,1.25],
+        m.readiness.flatMap((r:any)=>r.rows.filter((z:any)=>!ready(z.x.prd_status)||!ready(z.x.design_status)).map((z:any)=>({group:r.qi.label,
+          cells:[z.kind,`${z.x.item_id?z.x.item_id+' ':''}${z.x.name}`,z.home,z.team||'',SL[z.x.prd_status||''],SL[z.x.design_status||'']]}))),1)
+    }
   }
-  if(sections.releases){
-    sectionSlide(pptx,++n,'Release plan','What ships in each monthly release, one slide per quarter, and what is planned but not in a release yet.')
-    if(m.releaseSlides.length)m.releaseSlides.forEach(r=>drawBoard(pptx,'Release plan',`${r.label} · ${sub}`,r.cols,r.opts))
-    else drawBoard(pptx,'Release plan',sub,[])
-  }
-  if(sections.calendar){
-    sectionSlide(pptx,++n,'Release calendar','Each month\'s release across the fiscal year: initiatives going live, and the epics and stories shipping in it.')
-    for(const fy of m.calendarFys)calendarSlide(pptx,m,fy,plan.releases,sub)
-  }
-  if(sections.epics){
-    const eb=m.epicBreakdown as any[],tot=eb.reduce((s,x)=>s+x.total,0),inn=eb.reduce((s,x)=>s+x.inPlan,0)
-    sectionSlide(pptx,++n,'Epics',`${eb.length} epic${eb.length!==1?'s':''}: ${inn} of ${tot} of their stories and bugs are in the plan. Each epic's initiative, status, quarter, release and how much of it is in.`)
-    addEpicSlides(pptx,m,sub)
-  }
-  if(sections.techdebt){
-    sectionSlide(pptx,++n,'Tech debt backlog',`Tech-debt stories and bugs not in a release yet (${(m.tdBacklog as any[]).length}). Those in a release are on the release slides, inside their epics.`)
-    addTechDebtSlides(pptx,m,sub)
-  }
-  if(sections.sprints){
-    sectionSlide(pptx,++n,'Sprints','For each release, each team\'s sprints and what\'s in them, and what\'s planned for the release but not in a sprint yet. Work in a sprint that isn\'t planned for that release is flagged.')
-    if(m.sprintSlides.length)m.sprintSlides.forEach(s=>drawBoard(pptx,'Sprints',`${s.label} · ${sub}`,s.cols))
-    else drawBoard(pptx,'Sprints',`No sprints in ${range}`,[])
-  }
-  if(sections.unplanned){
-    sectionSlide(pptx,++n,'Not planned yet',`${m.undatedInits.length} initiative${m.undatedInits.length!==1?'s':''} with no dates or release, and ${m.unplannedRows.length} epic${m.unplannedRows.length!==1?'s':''} and stor${m.unplannedRows.length===1?'y':'ies'} with no quarter.`)
-    tableSlides(pptx,'Initiatives not on the roadmap',`No dates or release · ${sub}`,['Initiative','Team','Work type','Status','Priority','Epics','Stories'],[4.6,1.1,1.3,1.6,1.1,1.1,1.1],
-      m.undatedInits.map((p:any)=>({cells:[p.name,shortOf(p.team)||'',WTS[workTypeOfProject(p)]||'',p.status||'',p.priority||'',String(plan.epics.filter((e:any)=>e.project_id===p.id&&!TERMINAL.includes(e.status)).length),String(plan.items.filter((i:any)=>i.parent_project===p.name&&!TERMINAL.includes(i.status)).length)]})))
-    tableSlides(pptx,'Work with no quarter',`Epics and stories not planned yet, by initiative and priority · ${sub}`,['Kind','ID','Name','Team','Work type','Priority','Status'],[0.8,1.0,5.6,0.8,1.2,0.9,1.6],
-      m.unplannedRows.map(r=>({group:r.group,cells:[r.kind,r.ref,(r.child?'   ↳ ':'')+r.name,r.team,r.wt,r.priority,r.status]})),2)
-  }
-  if(sections.readiness){
-    const ready=(st:any)=>st==='approved'||st==='na'
-    const SL:any={'':'Not started',draft:'Draft',review:'In review',approved:'Approved',na:'Not needed'}
-    const all=m.readiness.flatMap((r:any)=>r.rows)
-    const both=all.filter((r:any)=>ready(r.x.prd_status)&&ready(r.x.design_status)).length
-    sectionSlide(pptx,++n,'Readiness',`PRD and Design approvals of the planned work: ${both} of ${all.length} ready (${all.length?Math.round(both/all.length*100):100}%). Approved or not needed counts as ready.`)
-    const pctS=(a:number,b:number)=>b?`${Math.round(a/b*100)}%`:'—'
-    tableSlides(pptx,'Readiness by quarter',`PRD and Design approved · ${sub}`,['Quarter','Planned','PRD ready','Design ready','Both ready','Not ready'],[2.2,1.6,2,2,2,2],
-      m.readiness.map((r:any)=>{const t=r.rows.length,p=r.rows.filter((z:any)=>ready(z.x.prd_status)).length,d=r.rows.filter((z:any)=>ready(z.x.design_status)).length,b=r.rows.filter((z:any)=>ready(z.x.prd_status)&&ready(z.x.design_status)).length
-        return{cells:[r.qi.label,String(t),`${p} · ${pctS(p,t)}`,`${d} · ${pctS(d,t)}`,`${b} · ${pctS(b,t)}`,String(t-b)]}}),0)
-    tableSlides(pptx,'Not ready yet',`Planned work whose PRD or Design isn't approved, by quarter · ${sub}`,['Kind','Name','Initiative','Team','PRD','Design'],[0.9,4.6,2.6,0.7,1.25,1.25],
-      m.readiness.flatMap((r:any)=>r.rows.filter((z:any)=>!ready(z.x.prd_status)||!ready(z.x.design_status)).map((z:any)=>({group:r.qi.label,
-        cells:[z.kind,`${z.x.item_id?z.x.item_id+' ':''}${z.x.name}`,z.home,z.team||'',SL[z.x.prd_status||''],SL[z.x.design_status||'']]}))),1)
+  const numbered=(title:string,blurb:string)=>sectionSlide(pptx,++n,title,blurb)
+  if(!m.ALL)addDetail(m,plan,sub,range,numbered)
+  else{
+    // Each team: a divider, its own roadmap, then its detail
+    for(const t of want){
+      const tp={...plan,team:t},tm=planModel(tp)
+      const tctx={...strategyCtx,projects:(strategyCtx.projects||[]).filter((p:any)=>p.team===t),teams:[t],people:(strategyCtx.people||[]).filter((p:any)=>p.team===t)}
+      const picked=[sections.roadmap&&strategy?'its roadmap':'',sections.quarters?'quarters':'',sections.releases?'releases':'',sections.calendar?'release calendar':'',sections.epics?'epics':'',sections.techdebt?'tech debt':'',sections.sprints?'sprints':'',sections.unplanned?'not planned yet':'',sections.readiness?'readiness':''].filter(Boolean)
+      sectionSlide(pptx,++n,t,`${t}'s plan, ${range}: ${picked.join(', ')}.`)
+      if(sections.roadmap&&strategy)addStrategySlides(pptx,strategy,tctx,{roadmap:true,budget:false,byTeam:false})
+      addDetail(tm,tp,`${t} · ${wtl} · ${stamp}`,range,()=>{})
+    }
   }
   await pptx.writeFile({fileName:fileName+'.pptx'})
 }
