@@ -3390,7 +3390,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
   const [showLock,setShowLockState]=useState<boolean>(()=>{try{return localStorage.getItem('pg_rm_lock')!=='0'}catch{return true}})
   const setShowLock=(v:boolean)=>{setShowLockState(v);try{localStorage.setItem('pg_rm_lock',v?'1':'0')}catch{}}
   // What dragged bar ends snap to: whole days, months, fiscal quarters, or release scope locks
-  const [snapMode,setSnapModeState]=useState<'day'|'month'|'quarter'|'lock'>(()=>{try{return (localStorage.getItem('pg_rm_snap') as any)||'day'}catch{return 'day'}})
+  const [snapMode,setSnapModeState]=useState<'day'|'month'|'quarter'|'lock'|'release'>(()=>{try{return (localStorage.getItem('pg_rm_snap') as any)||'day'}catch{return 'day'}})
   const setSnapMode=(v:any)=>{setSnapModeState(v);try{localStorage.setItem('pg_rm_snap',v)}catch{}}
   const [relPopover,setRelPopover]=useState<any>(null) // month key of the clicked release
   const [lockHover,setLockHover]=useState<string|null>(null) // month key of the scope-lock marker under the mouse
@@ -3948,13 +3948,15 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
         if(st.type==='move'){const len=Math.max(step,sn(ePos(st.origEnd)-sPos(st.origStart))),a=sn(sPos(ns));ns=mStart(a);ne=mEnd(a+len-1)}
         else if(st.type==='left'){const a=Math.min(sn(sPos(ns)),Math.ceil(ePos(ne)/step)*step-step);ns=mStart(a)}
         else if(st.type==='right'){const b=Math.max(sn(ePos(ne)),Math.floor(sPos(ns)/step)*step+step);ne=mEnd(b-1)}
-      }else if((st.type==='right'||st.type==='move')&&lockDatesAll.length&&(snapMode==='lock'||showLock)){
-        // Scope locks: in "Scope lock" mode the end always goes to the nearest lock; otherwise
-        // (by day) it snaps to a lock line within a few pixels
+      }else if((st.type==='right'||st.type==='move')&&(snapMode==='release'?releaseDatesAll.length:lockDatesAll.length&&(snapMode==='lock'||showLock))){
+        // Releases / scope locks: in those modes the end always goes to the nearest one;
+        // otherwise (by day) it snaps to a scope-lock line within a few pixels
+        const targets=snapMode==='release'?releaseDatesAll:lockDatesAll
         const xOf=(iso:string)=>(new Date(iso+'T12:00:00').getTime()-totalStart.getTime())/totalMs*TOTAL_W
         const nx=xOf(ne)
-        let best:string|null=null,bd=snapMode==='lock'?Infinity:Math.max(6,pxPerDay*0.6)
-        for(const L of lockDatesAll){if(st.type==='right'&&L<ns)continue;const dd=Math.abs(xOf(L)-nx);if(dd<bd){bd=dd;best=L}}
+        let best:string|null=null,bd=snapMode==='lock'||snapMode==='release'?Infinity:Math.max(6,pxPerDay*0.6)
+        st.snapKind=snapMode==='release'?'release':'lock'
+        for(const L of targets){if(st.type==='right'&&L<ns)continue;const dd=Math.abs(xOf(L)-nx);if(dd<bd){bd=dd;best=L}}
         if(best&&best!==ne){
           const shift=Math.round((new Date(best+'T12:00:00').getTime()-new Date(ne+'T12:00:00').getTime())/DAY_MS)
           if(st.type==='move'){ns=shiftISO(ns,shift);ne=best}else ne=best
@@ -3965,7 +3967,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
       // An epic dated by its stories that's only moved stays dated by them
       if(!(st.kind==='epic'&&st.derived&&st.type==='move'))apply(st.kind,st.id,{start_date:ns,end_date:ne})
       for(const f of st.followers)apply(f.kind,f.id,{start_date:shiftISO(f.s,st.delta),end_date:shiftISO(f.e,st.delta)})
-      setDragTooltip({x:e.clientX,y:e.clientY,start:ns,end:ne,count:st.followers.length,snapped:st.snapped})
+      setDragTooltip({x:e.clientX,y:e.clientY,start:ns,end:ne,count:st.followers.length,snapped:st.snapped,snapKind:st.snapKind})
     }
     async function onMouseUp(){
       const st:any=barDragState.current;if(!st)return
@@ -4124,6 +4126,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
   const lockMarks=(releases as any[]).filter((r:any)=>!r.no_release&&r.scope_lock_date&&inRange(r.scope_lock_date))
     .map((r:any)=>({k:r.month,date:r.scope_lock_date,x:pct(r.scope_lock_date)}))
   const lockDatesAll=(releases as any[]).filter((r:any)=>!r.no_release&&r.scope_lock_date).map((r:any)=>r.scope_lock_date as string)
+  const releaseDatesAll=(releases as any[]).filter((r:any)=>!r.no_release&&r.release_date).map((r:any)=>r.release_date as string)
   // Work planned past its release's scope lock (open work only)
   const pastLock=[...projects.map((p:any)=>({x:p,kind:'project'})),...(epics as any[]).map((e:any)=>({x:e,kind:'epic'})),...items.map((i:any)=>({x:i,kind:'item'}))]
     .filter(({x}:any)=>!isClosed(x)&&x.release_month&&x.end_date&&pastScopeLock(releases,x.release_month,x.end_date)&&!(relDateOf(x.release_month)<x.end_date))
@@ -4256,6 +4259,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
           <option value="month">Snap to months</option>
           <option value="quarter">Snap to quarters</option>
           <option value="lock">Snap to scope locks</option>
+          <option value="release">Snap to releases</option>
         </select>
         {showReleases&&setReleases&&<button onClick={()=>setRelMgr(true)} style={{background:'none',border:'1px solid #243447',borderRadius:6,color:'#C8C8D4',fontSize:11,padding:'3px 8px',cursor:'pointer'}}>📦 Set dates</button>}
         {!mobileR&&<div style={{display:'flex',alignItems:'center',gap:6}}>
@@ -4754,7 +4758,8 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
             <span style={{color:'#C8973A',fontWeight:700}}>{fmtD(dragTooltip.end)}</span>
             <span style={{color:'#7A8FA6',fontSize:10,marginLeft:4}}>{Math.round((new Date(dragTooltip.end+'T12:00:00').getTime()-new Date(dragTooltip.start+'T12:00:00').getTime())/(1000*60*60*24))}d</span>
             {dragTooltip.count>0&&<span style={{color:'#E07B2A',fontSize:10}}>+ {dragTooltip.count} moving with it</span>}
-            {dragTooltip.snapped&&<span style={{color:LOCK_CLR,fontSize:10,fontWeight:700}}>🔒 on the {(()=>{const rl=(releases as any[]).find((x:any)=>x.scope_lock_date===dragTooltip.snapped);return rl?fmtMonthKey(rl.month)+' release\'s ':''})()}scope lock</span>}
+            {dragTooltip.snapped&&dragTooltip.snapKind==='release'&&<span style={{color:'#5DADE2',fontSize:10,fontWeight:700}}>📦 on the {(()=>{const rl=(releases as any[]).find((x:any)=>x.release_date===dragTooltip.snapped&&!x.no_release);return rl?fmtMonthKey(rl.month)+' ':''})()}release</span>}
+            {dragTooltip.snapped&&dragTooltip.snapKind!=='release'&&<span style={{color:LOCK_CLR,fontSize:10,fontWeight:700}}>🔒 on the {(()=>{const rl=(releases as any[]).find((x:any)=>x.scope_lock_date===dragTooltip.snapped);return rl?fmtMonthKey(rl.month)+' release\'s ':''})()}scope lock</span>}
             <span style={{color:'#3A4A5E',fontSize:10}}>Esc to cancel</span>
           </div>
         </div>
