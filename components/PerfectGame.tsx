@@ -3388,8 +3388,10 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
   const [relPopover,setRelPopover]=useState<any>(null) // month key of the clicked release
   const [lockHover,setLockHover]=useState<string|null>(null) // month key of the scope-lock marker under the mouse
   // Epics as rows under their initiative, each with its stories
-  const [showEpicsRm,setShowEpicsRmState]=useState<boolean>(()=>{try{return localStorage.getItem('pg_rm_epics')!=='0'}catch{return true}})
-  const setShowEpicsRm=(v:boolean)=>{setShowEpicsRmState(v);try{localStorage.setItem('pg_rm_epics',v?'1':'0')}catch{}}
+  // Initiatives open to their epics, and epics to their stories and bugs (like Strategy). Off
+  // lists stories straight under their initiative.
+  const [showEpicsRm,setShowEpicsRmState]=useState<boolean>(()=>{try{return localStorage.getItem('pg_rm_epics2')!=='0'}catch{return true}})
+  const setShowEpicsRm=(v:boolean)=>{setShowEpicsRmState(v);try{localStorage.setItem('pg_rm_epics2',v?'1':'0')}catch{}}
   // Undated initiatives, epics and stories as rows to click a date onto
   const [showUndated,setShowUndatedState]=useState<boolean>(()=>{try{return localStorage.getItem('pg_rm_undated')!=='0'}catch{return true}})
   const setShowUndated=(v:boolean)=>{setShowUndatedState(v);try{localStorage.setItem('pg_rm_undated',v?'1':'0')}catch{}}
@@ -3664,7 +3666,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
     for(const{e,ext}of shown){
       const st=storiesOf(e)
       rows.push({kind:'epic',epic:e,ext,count:st.length})
-      if(!getCollapsed()['ep:'+e.id])st.forEach(item=>rows.push({kind:'item',item,inEpic:true}))
+      if(!epicClosed(e.id))st.forEach(item=>rows.push({kind:'item',item,inEpic:true}))
     }
     const inShown=new Set(shown.map((x:any)=>x.e.id))
     childItems.filter(i=>!inShown.has(i.epic_id)).forEach(item=>rows.push({kind:'item',item}))
@@ -3682,8 +3684,11 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
     return collapsed
   }
   function toggleCollapse(key){const c=getCollapsed();setCollapsed({...c,[key]:!c[key]})}
+  // Epics start closed: open one to see its stories and bugs
+  const epicClosed=(id:any)=>getCollapsed()['ep:'+id]!==false
+  function toggleEpic(id:any){const c=getCollapsed();setCollapsed({...c,['ep:'+id]:!epicClosed(id)})}
   function collapseAll(){const all={};groups.forEach((g:any)=>all[g.id]=true);all['__nodates']=true;all['__orphans']=true;setCollapsed(all)}
-  function expandAll(){setCollapsed({})}
+  function expandAll(){const all:any={};(epics as any[]).forEach((e:any)=>all['ep:'+e.id]=false);setCollapsed(all)}
 
   function buildCols(){
     const cfStart=new Date(codeFreezeStart+'T12:00:00'),cfEnd=new Date(codeFreezeEnd+'T12:00:00')
@@ -4319,9 +4324,9 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
                       </div>
                     </div>
                     {!isCollapsed&&roadmapRows(group,childItems).map((r:any,idx:number)=>{
-                      if(r.kind==='epic'){const e=r.epic,closed=!!getCollapsed()['ep:'+e.id];return(
+                      if(r.kind==='epic'){const e=r.epic,closed=epicClosed(e.id);return(
                         <div key={'ep'+e.id} title={`Epic: ${e.name}`} style={{height:ROW_H,borderBottom:'1px solid #243447',background:'rgba(224,123,42,0.06)',borderLeft:'3px solid #E07B2A',display:'flex',alignItems:'center',padding:'0 8px 0 14px',gap:6}}>
-                          {r.count>0?<button onClick={()=>toggleCollapse('ep:'+e.id)} title={`${closed?'Show':'Hide'} its ${r.count} stor${r.count===1?'y':'ies'}`} style={{background:'none',border:'none',cursor:'pointer',color:'#E07B2A',fontSize:10,padding:'2px',width:14,flexShrink:0}}>{closed?'▶':'▼'}</button>:<span style={{width:14,flexShrink:0}}/>}
+                          {r.count>0?<button onClick={()=>toggleEpic(e.id)} title={`${closed?'Show':'Hide'} its ${r.count} stor${r.count===1?'y':'ies'}`} style={{background:'none',border:'none',cursor:'pointer',color:'#E07B2A',fontSize:10,padding:'2px',width:14,flexShrink:0}}>{closed?'▶':'▼'}</button>:<span style={{width:14,flexShrink:0}}/>}
                           <div style={{overflow:'hidden',flex:1,minWidth:0}}>
                             <div style={{fontSize:11,fontWeight:700,color:'#F4F6F8',overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis'}}><span style={{color:'#E07B2A'}}>◆</span> {e.name}</div>
                             <div style={{display:'flex',alignItems:'center',gap:5,fontSize:9,color:'#7A8FA6',whiteSpace:'nowrap' as const}}>
