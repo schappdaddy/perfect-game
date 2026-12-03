@@ -45,17 +45,20 @@ export async function exportStrategiesPptx({strategies,projects,strategyItems,tr
 }
 
 // A strategy's slides added to a deck being built elsewhere (the full-plan export)
-export function addStrategySlides(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,deps,strategyRoles=[],projectRoles=[],people=[],roles=[],teams=[],keyDates=[],keyDateLinks=[]}:any,{roadmap=true,budget=true,byTeam=true}:{roadmap?:boolean,budget?:boolean,byTeam?:boolean}={}){
-  const ctx={projects,strategyItems,tracks,goals,deps,teams,keyDates,keyDateLinks}
+// useMain (the full-plan deck, printed from the main area): dates, planning state, team,
+// dependencies and staffing from the main roadmap; only tracks and groups from the strategy
+export function addStrategySlides(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,deps,strategyRoles=[],projectRoles=[],people=[],roles=[],teams=[],keyDates=[],keyDateLinks=[],useMain=false}:any,{roadmap=true,budget=true,byTeam=true}:{roadmap?:boolean,budget?:boolean,byTeam?:boolean}={}){
+  const ctx={projects,strategyItems,tracks,goals,deps,teams,keyDates,keyDateLinks,useMain}
   // byTeam: also the roadmap with teams as the tracks (left out for one team's own roadmap)
   if(roadmap){drawSlide(pptx,strategy,ctx,'tracks');if(byTeam)drawSlide(pptx,strategy,ctx,'teams')}
-  if(budget)drawBudgetSlides(pptx,strategy,{projects,strategyItems,tracks,strategyRoles,projectRoles,people,roles,teams})
+  if(budget)drawBudgetSlides(pptx,strategy,{projects,strategyItems,tracks,strategyRoles,projectRoles,people,roles,teams,useMain})
 }
 
-function drawSlide(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,deps,teams=[],keyDates=[],keyDateLinks=[]}:any,mode:'tracks'|'teams'){
+function drawSlide(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,deps,teams=[],keyDates=[],keyDateLinks=[],useMain=false}:any,mode:'tracks'|'teams'){
   const sRows=(strategyItems as any[]).filter(r=>r.strategy_id===strategy.id&&r.item_type==='project')
   const live=(projects as any[]).filter(p=>(p.space||'work')==='work').map(p=>{
     const r=sRows.find(x=>x.item_id===p.id)
+    if(r&&useMain)return{...p,track_id:r.track_id,planning_state:p.planning_state==='proposed'?'proposed':'planned',group_name:r.group_name||null}
     return r?{...p,track_id:r.track_id,start_date:r.start_date,end_date:r.end_date,planning_state:r.planning_state||(p.planning_state==='proposed'?'proposed':'planned'),team:r.team??p.team,group_name:r.group_name||null}
       :{...p,track_id:null,planning_state:p.planning_state==='proposed'?'proposed':'planned'}
   })
@@ -134,7 +137,7 @@ function drawSlide(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,de
   const freeze:number[]=strategy.freeze_months||[]
   const hasGroups=rows.some(r=>r.kind==='group')
   const name=(id:any)=>(projects as any[]).find(p=>p.id===id)?.name||'?'
-  const sDeps=(deps as any[]).filter(d=>d.strategy_id===strategy.id&&d.blocker_type==='project'&&d.blocked_type==='project')
+  const sDeps=(deps as any[]).filter(d=>(useMain?!d.strategy_id:d.strategy_id===strategy.id)&&d.blocker_type==='project'&&d.blocked_type==='project')
   // Key dates in the window, and this strategy's initiatives linked to each
   const shownKds=(keyDates as any[]).filter(k=>k.date>=winStart&&k.date<=winEnd).sort((a,b)=>a.date.localeCompare(b.date))
   const sKdLinks=(keyDateLinks as any[]).filter(l=>l.strategy_id===strategy.id)
@@ -335,9 +338,9 @@ function table(slide:any,rows:any[],x:number,y:number,colW:number[]){
 }
 function note(slide:any,text:string,y=6.95){slide.addText(text,{x:0.75,y,w:12.2,h:0.45,fontSize:fitBlockFs(text,12.2,0.45,9),color:MUTED,valign:'top',margin:0})}
 
-function drawBudgetSlides(pptx:any,strategy:any,{projects,strategyItems,tracks,strategyRoles,projectRoles,people,roles,teams}:any){
+function drawBudgetSlides(pptx:any,strategy:any,{projects,strategyItems,tracks,strategyRoles,projectRoles,people,roles,teams,useMain=false}:any){
   if(!people.length||!roles.length)return
-  const b=strategyBudget(strategy,{projects,strategyItems,tracks,strategyRoles,projectRoles,people,roles})
+  const b=strategyBudget(strategy,{projects,strategyItems,tracks,strategyRoles,projectRoles,people,roles,useMain})
   const fys:number[]=b.fys
   const r=reportData({...b,people,roles,teams})
   const{costed,sumFy,sumAll,fyOf}=r
