@@ -2470,7 +2470,13 @@ const sorted=items.filter(i=>!isItemDone(i)).sort((a,b)=>{
 
   // Filter choices: only open work (closed items aren't in this list, so neither are closed
   // initiatives, epics or statuses)
-  const filterInits=[...new Set(sorted.map((i:any)=>i.parent_project).filter(Boolean))]
+  // Initiatives: every open one, plus any named by open stories or epics (an initiative with
+  // only epics, or nothing yet, is still worth filtering to)
+  const filterInits=[...new Set([
+    ...sorted.map((i:any)=>i.parent_project),
+    ...(epics as any[]).filter((e:any)=>spaceOf(e)===space&&!ITEM_TERMINAL.includes(e.status)).map((e:any)=>epicProject(e,projects)?.name),
+    ...projects.filter((p:any)=>(p.space||'work')===space).map((p:any)=>p.name),
+  ].filter(Boolean))]
     .filter(n=>{const p=projects.find((x:any)=>x.name===n);return !p||!PROJECT_TERMINAL.includes(p.status)}).sort((a:any,b:any)=>String(a).localeCompare(String(b)))
   const filterEpics=(()=>{
     const list=(epics as any[]).filter(e=>spaceOf(e)===space&&!ITEM_TERMINAL.includes(e.status))
@@ -3505,8 +3511,9 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
   const setGroupBy=(v:any)=>{setGroupByS(v);try{localStorage.setItem('pg_rm_group',v)}catch{}}
   const [collapsed,setCollapsed]=useState(null)
   const [showSettings,setShowSettings]=useState(false)
-  const [codeFreezeStart,setCodeFreezeStart]=useState('2026-10-01')
-  const [codeFreezeEnd,setCodeFreezeEnd]=useState('2026-12-31')
+  // Code freeze: the promoted strategy's freeze months (set on the Strategy tab), every year
+  const freezeStrategy=(strategies as any[]).filter((x:any)=>x.promoted_at).sort((a:any,b:any)=>String(b.promoted_at).localeCompare(String(a.promoted_at)))[0]||null
+  const freezeMonths:number[]=freezeStrategy?.freeze_months||[10,11,12]
   const mobileR=useIsMobile()
   const [backlogOpen,setBacklogOpen]=useState(true)
   const [discussionOpen,setDiscussionOpen]=useState(true)
@@ -3542,10 +3549,12 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
   useEffect(()=>{readScrollView();window.addEventListener('resize',readScrollView);return()=>window.removeEventListener('resize',readScrollView)},[])
   const depRef=useRef<HTMLDivElement>(null)
   // Dependency lines between projects and items (same table the Strategy roadmap draws)
-  const depName=(key:string)=>{const[t,id]=key.split(':');if(t==='project')return projects.find((p:any)=>p.id===id)?.name||'(project)';const it=items.find((i:any)=>i.id===id);return it?`${it.item_id} ${it.name}`:'(item)'}
-  const depDates=(key:string)=>{const[t,id]=key.split(':');const x=t==='project'?projects.find((p:any)=>p.id===id):items.find((i:any)=>i.id===id);return x?{s:x.start_date,e:x.ongoing?null:x.end_date}:null}
+  const depName=(key:string)=>{const[t,id]=key.split(':');if(t==='project')return projects.find((p:any)=>p.id===id)?.name||'(project)';if(t==='epic')return (epics as any[]).find((e:any)=>e.id===id)?.name||'(epic)';const it=items.find((i:any)=>i.id===id);return it?`${it.item_id} ${it.name}`:'(item)'}
+  // An epic's dates: its own, or the span of its dated stories (as its bar is drawn)
+  const epicSpan=(e:any)=>{if(e.start_date&&e.end_date)return{s:e.start_date,e:e.end_date};const st=items.filter((i:any)=>i.epic_id===e.id&&i.start_date&&i.end_date);return st.length?{s:st.map((i:any)=>i.start_date).sort()[0],e:st.map((i:any)=>i.end_date).sort().slice(-1)[0]}:null}
+  const depDates=(key:string)=>{const[t,id]=key.split(':');if(t==='epic'){const e=(epics as any[]).find((x:any)=>x.id===id);return e?epicSpan(e):null}const x=t==='project'?projects.find((p:any)=>p.id===id):items.find((i:any)=>i.id===id);return x?{s:x.start_date,e:x.ongoing?null:x.end_date}:null}
   const depBad=(d:any)=>{const a=depDates(depKey(d.blocker_type,d.blocker_id)),b=depDates(depKey(d.blocked_type,d.blocked_id));return !!(a?.e&&b?.s&&b.s<=a.e)}
-  const roadmapDeps=(deps as any[]).filter(d=>d.blocker_type!=='epic'&&d.blocked_type!=='epic')
+  const roadmapDeps=deps as any[] // initiatives, epics and stories (lines are drawn between whichever bars are on screen)
   const labelRef=useRef(null)
   const scrollAnchorRef=useRef<string|null>(null) // ISO date the view was centered on, captured just before a zoom change
   const barDragState=useRef(null)
@@ -3699,13 +3708,20 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
   function expandAll(){const all:any={};(epics as any[]).forEach((e:any)=>all['ep:'+e.id]=false);setCollapsed(all)}
 
   function buildCols(){
-    const cfStart=new Date(codeFreezeStart+'T12:00:00'),cfEnd=new Date(codeFreezeEnd+'T12:00:00')
-    function isCF(s,e){return s<=cfEnd&&e>=cfStart}
+    // Does the column s..e touch a freeze month?
+    function isCF(s,e){
+      if(!freezeMonths.length)return false
+      const d=new Date(s.getFullYear(),s.getMonth(),1)
+      while(d<=e){if(freezeMonths.includes(d.getMonth()+1))return true;d.setMonth(d.getMonth()+1)}
+      return false
+    }
     const allDates=[
       ...items.filter(i=>i.start_date).map(i=>new Date(i.start_date+'T12:00:00')),
       ...items.filter(i=>i.end_date).map(i=>new Date(i.end_date+'T12:00:00')),
       ...projects.filter(p=>p.start_date).map(p=>new Date(p.start_date+'T12:00:00')),
       ...projects.filter(p=>p.end_date).map(p=>new Date(p.end_date+'T12:00:00')),
+      ...(epics as any[]).filter((e:any)=>e.start_date).map((e:any)=>new Date(e.start_date+'T12:00:00')),
+      ...(epics as any[]).filter((e:any)=>e.end_date).map((e:any)=>new Date(e.end_date+'T12:00:00')),
     ]
     const earliest=allDates.length>0?new Date(Math.min(...allDates.map(d=>d.getTime()))):new Date()
     const latest=allDates.length>0?new Date(Math.max(...allDates.map(d=>d.getTime()))):new Date()
@@ -3830,7 +3846,8 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
     const label=sps.map((sp:any)=>`${teamAbbrev(sp.team)} Sprint ${ordinalOf(sp)}`).join(' · ')
     return{key,start,end,ix,label}
   })
-  function dateToStr(d){return d.toISOString().split('T')[0]}
+  // Local calendar date (toISOString would shift it a day for anyone east of UTC)
+  function dateToStr(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
   function fmtD(str){return new Date(str+'T12:00:00').toLocaleDateString('default',{month:'short',day:'numeric',year:'numeric'})}
 
   function handleGanttDragOver(e,projectName,col){e.preventDefault();setDragOverProject(projectName);setDragOverCol(col.key)}
@@ -3840,17 +3857,22 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
     const draggedProjectId=e.dataTransfer.getData('projectId')
     if(draggedProjectId){
       const updates={start_date:dateToStr(col.start),end_date:dateToStr(col.end)}
+      const before=projects.find((p:any)=>p.id===draggedProjectId)
       setProjects((prev:any[])=>prev.map(p=>p.id===draggedProjectId?{...p,...updates}:p))
-      await supabase.from('projects').update(updates).eq('id',draggedProjectId)
-      setDragOverProject(null);setDragOverCol(null);return
+      setDragOverProject(null);setDragOverCol(null)
+      const{error}=await supabase.from('projects').update(updates).eq('id',draggedProjectId)
+      if(error){alert('Failed to save the dates: '+error.message);if(before)setProjects((prev:any[])=>prev.map(p=>p.id===draggedProjectId?{...p,start_date:before.start_date,end_date:before.end_date}:p))}
+      return
     }
     const itemId=e.dataTransfer.getData('itemId')
     if(!itemId){setDragOverProject(null);setDragOverCol(null);return}
     // Dates only: the initiative a story belongs to is never changed by where it's dropped
     const updates={start_date:dateToStr(col.start),end_date:dateToStr(col.end)}
-    setItems(items.map(i=>i.id===itemId?{...i,...updates}:i))
-    await supabase.from('items').update(updates).eq('id',itemId)
+    const before=items.find((i:any)=>i.id===itemId)
+    setItems((prev:any[])=>prev.map(i=>i.id===itemId?{...i,...updates}:i))
     setDragOverProject(null);setDragOverCol(null)
+    const{error}=await supabase.from('items').update(updates).eq('id',itemId)
+    if(error){alert('Failed to save the dates: '+error.message);if(before)setItems((prev:any[])=>prev.map(i=>i.id===itemId?{...i,start_date:before.start_date,end_date:before.end_date}:i))}
   }
 
   // Tracks whether an actual DRAG happened (moved past a few pixels), separately from
@@ -4060,7 +4082,13 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
     else if(kind==='epic')setEpics?.((prev:any[])=>prev.map(p=>p.id===x.id?{...p,...fields}:p))
     else setItems((prev:any[])=>prev.map(p=>p.id===x.id?{...p,...fields}:p))
     const{error}=await supabase.from(kind==='project'?'projects':kind==='epic'?'epics':'items').update(fields).eq('id',x.id)
-    if(error)alert('Failed to save the dates: '+error.message)
+    if(error){
+      alert('Failed to save the dates: '+error.message)
+      const back={start_date:x.start_date??null,end_date:x.end_date??null}
+      if(kind==='project')setProjects((prev:any[])=>prev.map(p=>p.id===x.id?{...p,...back}:p))
+      else if(kind==='epic')setEpics?.((prev:any[])=>prev.map(p=>p.id===x.id?{...p,...back}:p))
+      else setItems((prev:any[])=>prev.map(p=>p.id===x.id?{...p,...back}:p))
+    }
   }
 
   async function saveEdit(){
@@ -4326,7 +4354,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
             <div ref={labelRef} style={{flex:1,overflowY:'hidden'}}>
               {groups.map((group:any,gi:number)=>withBand(group,gi,'label',()=>{
                 const isCollapsed=getCollapsed()[group.id]
-                const childItems=[...group.items].sort((a,b)=>(!a.start_date?1:!b.start_date?-1:new Date(a.start_date+'T12:00:00').getTime()-new Date(b.start_date+'T12:00:00').getTime()))
+                const childItems=[...group.items].sort((a,b)=>(!a.start_date&&!b.start_date?0:!a.start_date?1:!b.start_date?-1:a.start_date.localeCompare(b.start_date)))
                 const rc=ragColor(group.rag)
                 const rb=ragBg(group.rag)
                 const rbd=ragBorder(group.rag)
@@ -4426,8 +4454,10 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
               const colIdx=Math.max(0,Math.min(cols.length-1,Math.floor(x/COL_W)))
               const col=cols[colIdx]
               const updates={start_date:dateToStr(col.start),end_date:dateToStr(col.end)}
+              const before=projects.find((p:any)=>p.id===draggedProjectId)
               setProjects((prev:any[])=>prev.map(p=>p.id===draggedProjectId?{...p,...updates}:p))
-              await supabase.from('projects').update(updates).eq('id',draggedProjectId)
+              const{error}=await supabase.from('projects').update(updates).eq('id',draggedProjectId)
+              if(error){alert('Failed to save the dates: '+error.message);if(before)setProjects((prev:any[])=>prev.map(p=>p.id===draggedProjectId?{...p,start_date:before.start_date,end_date:before.end_date}:p))}
             }}
 >
             {sprintPopover&&(()=>{
@@ -4561,7 +4591,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
               {/* Project groups */}
               {groups.map((group:any,gi:number)=>withBand(group,gi,'bars',()=>{
                 const isCollapsed=getCollapsed()[group.id]
-                const childItems=[...group.items].sort((a,b)=>(!a.start_date?1:!b.start_date?-1:new Date(a.start_date+'T12:00:00').getTime()-new Date(b.start_date+'T12:00:00').getTime()))
+                const childItems=[...group.items].sort((a,b)=>(!a.start_date&&!b.start_date?0:!a.start_date?1:!b.start_date?-1:a.start_date.localeCompare(b.start_date)))
                 const rc=ragColor(group.rag)
                 const rb=ragBg(group.rag)
                 const rbd=ragBorder(group.rag)
@@ -4807,35 +4837,12 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
         <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.7)',zIndex:200,display:'flex',alignItems:'center',justifyContent:'center'}}>
           <div style={{background:'#162436',border:'1px solid #243447',borderRadius:12,padding:28,width:420}}>
             <div style={{fontSize:16,fontWeight:700,color:'#F4F6F8',marginBottom:4}}>🔒 Code Freeze Window</div>
-            <div style={{fontSize:12,color:'#7A8FA6',marginBottom:20}}>All views will highlight this date range in red.</div>
-            <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12,marginBottom:16}}>
-              <div>
-                <div style={{fontSize:11,color:'#7A8FA6',marginBottom:4}}>Start Date</div>
-                <input type="date" value={codeFreezeStart} onChange={e=>setCodeFreezeStart(e.target.value)} style={{width:'100%',background:'#1E3048',color:'#F4F6F8',border:'1px solid #243447',borderRadius:6,padding:'7px 10px',fontSize:13,boxSizing:'border-box' as const}}/>
-              </div>
-              <div>
-                <div style={{fontSize:11,color:'#7A8FA6',marginBottom:4}}>End Date</div>
-                <input type="date" value={codeFreezeEnd} onChange={e=>setCodeFreezeEnd(e.target.value)} style={{width:'100%',background:'#1E3048',color:'#F4F6F8',border:'1px solid #243447',borderRadius:6,padding:'7px 10px',fontSize:13,boxSizing:'border-box' as const}}/>
-              </div>
-            </div>
-            <div style={{background:'#1E3048',borderRadius:8,padding:12,marginBottom:16,fontSize:12,color:'#7A8FA6'}}>
-              <div style={{display:'flex',justifyContent:'space-between',marginBottom:4}}>
-                <span>Current window</span>
-                <span style={{color:'#E74C3C',fontWeight:700}}>{fmtD(codeFreezeStart)} → {fmtD(codeFreezeEnd)}</span>
-              </div>
-              <div style={{display:'flex',justifyContent:'space-between'}}>
-                <span>Duration</span>
-                <span style={{color:'#F4F6F8',fontWeight:700}}>{Math.round((new Date(codeFreezeEnd+'T12:00:00').getTime()-new Date(codeFreezeStart+'T12:00:00').getTime())/(1000*60*60*24))} days</span>
-              </div>
-            </div>
-            <div style={{fontSize:11,color:'#7A8FA6',marginBottom:8}}>Quick set</div>
-            <div style={{display:'flex',gap:8,marginBottom:20}}>
-              {[['Q3 FY27 (Oct-Dec 26)','2026-10-01','2026-12-31'],['Q3 FY28 (Oct-Dec 27)','2027-10-01','2027-12-31']].map(([label,s,e])=>(
-                <button key={label} onClick={()=>{setCodeFreezeStart(s);setCodeFreezeEnd(e)}} style={{flex:1,background:'#1E3048',color:'#7A8FA6',border:'1px solid #243447',borderRadius:6,padding:'6px 8px',fontSize:11,cursor:'pointer'}}>{label}</button>
-              ))}
+            <div style={{fontSize:12,color:'#7A8FA6',marginBottom:16,lineHeight:1.5}}>The roadmap shades these months in red every year. They come from {freezeStrategy?<b style={{color:'#F4F6F8'}}>{freezeStrategy.name}</b>:'the default'}, the promoted strategy; change them on the Strategy tab under Strategy settings › Code-freeze months, so the Strategy checks and the roadmap agree.</div>
+            <div style={{display:'flex',flexWrap:'wrap' as const,gap:5,marginBottom:20}}>
+              {MONTHS_SHORT.map((m,ix)=>{const on=freezeMonths.includes(ix+1);return(
+                <span key={m} style={{fontSize:11,padding:'4px 8px',borderRadius:5,border:'1px solid '+(on?'rgba(231,76,60,0.6)':'#243447'),background:on?'rgba(231,76,60,0.15)':'transparent',color:on?'#E74C3C':'#5B6B7E',fontWeight:on?700:400}}>{m}</span>)})}
             </div>
             <div style={{display:'flex',gap:8,justifyContent:'flex-end'}}>
-              <button onClick={()=>setShowSettings(false)} style={sel}>Cancel</button>
               <button onClick={()=>setShowSettings(false)} style={{background:'#C8973A',color:'#0D1B2A',border:'none',borderRadius:6,padding:'8px 20px',fontWeight:700,cursor:'pointer',fontSize:13}}>Done</button>
             </div>
           </div>
