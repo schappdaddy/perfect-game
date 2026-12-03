@@ -13,7 +13,7 @@ import { BACKLOG_COLS, useBacklogColumns, inColumnOrder } from './BacklogColumns
 import { TagEditor, TagChips, useTags } from './Tags'
 import { IntakeBubble } from './Intake'
 import { WORK_TYPE_KEYS, WT_LABEL, WT_COLOR, WorkTag, isWorkType, workTypeOfProject, capacityShare, REQUEST_TYPES, isBug, SEVERITIES, sevOf, BugTag, CLOSED_STATUSES, isClosed, INITIATIVE_STATUSES, EPIC_STATUSES, STORY_STATUSES, STATUS_COLOR } from './WorkTypes'
-import { QuarterPlanner, ReleaseCalendar, ReleaseSelect, QuarterSelect, ReleasesManager, releaseOptions, releaseOf, releaseText, fmtMonthKey, LOCK_CLR, scopeLockOf, pastScopeLock } from './Releases'
+import { QuarterPlanner, ReleaseCalendar, ReleaseSelect, QuarterSelect, ReleasesManager, releaseOptions, releaseOf, releaseText, fmtMonthKey, LOCK_CLR, scopeLockOf, pastScopeLock, releaseEndFields } from './Releases'
 import { EpicRow, EpicPanel, epicProject, epicWorkType, convertStoryToEpic, convertEpicToStory, setEpicRelease } from './BacklogEpics'
 import { FullPlanButton } from './FullPlanExport'
 import TeamPrep from './TeamPrep'
@@ -2673,6 +2673,8 @@ const sorted=items.filter(i=>!isItemDone(i)).sort((a,b)=>{
     // An epic belongs to at most one initiative. Picking an epic links the item to the epic's
     // initiative; moving the item to another initiative drops an epic that belongs elsewhere.
     if(field==='epic_id'&&val){const ep=(epics as any[]).find((e:any)=>e.id===val);const pr=ep?.project_id&&projects.find((p:any)=>p.id===ep.project_id);if(pr)extra.parent_project=pr.name}
+    // Given a release, it's due by that release's scope lock
+    if(field==='release_month'){const it=items.find(i=>i.id===id);if(it)Object.assign(extra,releaseEndFields(releases,it,val||null))}
     if(field==='parent_project'){const it=items.find(i=>i.id===id);const ep=it?.epic_id&&(epics as any[]).find((e:any)=>e.id===it.epic_id)
       const epProj=ep?.project_id&&projects.find((p:any)=>p.id===ep.project_id)
       if(ep&&epProj&&epProj.name!==val)extra.epic_id=null}
@@ -3989,12 +3991,14 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
   async function setReleaseOf(kind:'item'|'epic'|'project',x:any,month:string|null){
     if(month&&releaseOf(releases,month)?.no_release){alert(`${fmtMonthKey(month)} has no release. Pick another month.`);return}
     if((x.release_month||null)===month)return
-    if(kind==='epic'&&setEpics){await setEpicRelease(x,month,{items,setItems,setEpics});return}
+    if(kind==='epic'&&setEpics){await setEpicRelease(x,month,{items,setItems,setEpics,releases});return}
     const t=kind==='project'?'projects':kind==='epic'?'epics':'items'
     const apply=(k:string,id:any,f:any)=>k==='project'?setProjects((p:any[])=>p.map(r=>r.id===id?{...r,...f}:r)):k==='epic'?setEpics?.((p:any[])=>p.map(r=>r.id===id?{...r,...f}:r)):setItems((p:any[])=>p.map(r=>r.id===id?{...r,...f}:r))
-    apply(kind,x.id,{release_month:month})
-    const{error}=await supabase.from(t).update({release_month:month}).eq('id',x.id)
-    if(error){alert('Failed to save the release: '+error.message);apply(kind,x.id,{release_month:x.release_month||null});return}
+    // A story or bug is due by its new release's scope lock (an initiative keeps its own dates)
+    const f:any={release_month:month,...(kind==='item'?releaseEndFields(releases,x,month):{})}
+    apply(kind,x.id,f)
+    const{error}=await supabase.from(t).update(f).eq('id',x.id)
+    if(error){alert('Failed to save the release: '+error.message);apply(kind,x.id,{release_month:x.release_month||null,start_date:x.start_date??null,end_date:x.end_date??null});return}
     // An epic's open stories that shipped with it follow it
     if(kind==='epic'){
       const st=items.filter((i:any)=>i.epic_id===x.id&&!ITEM_TERMINAL.includes(i.status)&&(!i.release_month||i.release_month===x.release_month))
