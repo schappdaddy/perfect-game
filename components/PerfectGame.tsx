@@ -3384,6 +3384,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
   const [snapMode,setSnapModeState]=useState<'day'|'month'|'quarter'|'lock'>(()=>{try{return (localStorage.getItem('pg_rm_snap') as any)||'day'}catch{return 'day'}})
   const setSnapMode=(v:any)=>{setSnapModeState(v);try{localStorage.setItem('pg_rm_snap',v)}catch{}}
   const [relPopover,setRelPopover]=useState<any>(null) // month key of the clicked release
+  const [lockHover,setLockHover]=useState<string|null>(null) // month key of the scope-lock marker under the mouse
   // Epics as rows under their initiative, each with its stories
   const [showEpicsRm,setShowEpicsRmState]=useState<boolean>(()=>{try{return localStorage.getItem('pg_rm_epics')!=='0'}catch{return true}})
   const setShowEpicsRm=(v:boolean)=>{setShowEpicsRmState(v);try{localStorage.setItem('pg_rm_epics',v?'1':'0')}catch{}}
@@ -4076,7 +4077,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
   function CfShading(){
     return(
       <>{relMarks.map((r:any)=><div key={'rel-'+r.k} style={{position:'absolute',top:0,bottom:0,left:r.x,width:0,borderLeft:`1px ${r.dated?'solid':'dashed'} rgba(93,173,226,0.45)`,zIndex:1,pointerEvents:'none'}}/>)}
-      {showLock&&lockMarks.map((l:any)=><div key={'lock-'+l.k} style={{position:'absolute',top:0,bottom:0,left:l.x,width:0,borderLeft:`2px dashed ${LOCK_CLR}`,opacity:0.6,zIndex:1,pointerEvents:'none'}}/>)}
+      {showLock&&lockMarks.map((l:any)=><div key={'lock-'+l.k} style={{position:'absolute',top:0,bottom:0,left:l.x,width:0,borderLeft:`${lockHover===l.k?3:2}px dashed ${LOCK_CLR}`,opacity:lockHover===l.k?1:0.6,zIndex:1,pointerEvents:'none'}}/>)}
       {cols.map((col,ci)=>(
         <Fragment key={`sh-${col.key}`}>
           {col.isCodeFreeze&&<div style={{position:'absolute',top:0,bottom:0,left:ci*COL_W,width:COL_W,background:'rgba(192,57,43,0.07)',zIndex:0,borderLeft:'1px dashed rgba(192,57,43,0.3)',borderRight:'1px dashed rgba(192,57,43,0.3)',pointerEvents:'none'}}/>}
@@ -4471,8 +4472,15 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
               {showReleases&&relMarks.length>0&&(
                 <div style={{position:'sticky' as const,top:showSprints&&sprintBands.length>0?60:36,zIndex:9,height:REL_H,background:'#0D1B2A',borderBottom:'1px solid #243447'}}>
                   {showLock&&lockMarks.map((l:any)=>(
-                    <div key={'lk-'+l.k} title={`Scope lock for the ${fmtMonthKey(l.k)} release: ${l.date}. Everything in it must be Ready to Release by then.`}
-                      style={{position:'absolute',left:l.x,bottom:-2,transform:'translateX(-50%)',fontSize:11,lineHeight:1,color:LOCK_CLR,zIndex:2,cursor:'help'}}>▼</div>
+                    <div key={'lk-'+l.k} onMouseEnter={()=>setLockHover(l.k)} onMouseLeave={()=>setLockHover(h=>h===l.k?null:h)}
+                      style={{position:'absolute',left:l.x,bottom:-2,transform:'translateX(-50%)',fontSize:11,lineHeight:1,color:LOCK_CLR,zIndex:lockHover===l.k?12:2,cursor:'default',padding:'4px 5px 0'}}>▼
+                      {lockHover===l.k&&(()=>{const[,m,d]=l.date.split('-').map(Number);const rd=releaseOf(releases,l.k)?.release_date;return(
+                        <div style={{position:'absolute',top:'100%',left:'50%',transform:'translateX(-50%)',marginTop:4,background:'#0D1B2A',border:`1px solid ${LOCK_CLR}`,borderRadius:6,padding:'4px 8px',whiteSpace:'nowrap' as const,boxShadow:'0 4px 14px rgba(0,0,0,0.45)',pointerEvents:'none'}}>
+                          <div style={{fontSize:11,fontWeight:800,color:LOCK_CLR}}>🔒 Scope lock · {MONTHS_SHORT[m-1]} {d}</div>
+                          <div style={{fontSize:10,color:'#C8C8D4',marginTop:1}}>{fmtMonthKey(l.k)} release{rd?` (goes out ${MONTHS_SHORT[Number(rd.split('-')[1])-1]} ${Number(rd.split('-')[2])})`:''}</div>
+                          <div style={{fontSize:9.5,color:'#7A8FA6',marginTop:1}}>Everything in it must be Ready to Release by then</div>
+                        </div>)})()}
+                    </div>
                   ))}
                   {relMarks.map((r:any)=>{
                     const tagged=[...projects.filter((p:any)=>p.release_month===r.k&&!isClosed(p)).map((p:any)=>({kind:'Initiative',name:p.name})),
