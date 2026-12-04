@@ -3579,9 +3579,9 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
     return am-bm
   })
   const [hideDone,setHideDone]=useState(true) // closed initiatives off the roadmap unless asked for
-  // Quarter plans with nothing planned in them yet aren't worth a roadmap row
-  const emptyPlan=(p:any)=>p.sustain_quarter&&!items.some((i:any)=>i.parent_project===p.name)&&!(epics as any[]).some((e:any)=>e.project_id===p.id)
-  const filteredProjects=projects.filter(p=>(ft==='All'||p.team===ft)&&(!hideDone||!PROJECT_TERMINAL.includes(p.status))&&!emptyPlan(p))
+  // Every open initiative is on the roadmap, including a quarter's TD/SE/Bugs plan with nothing
+  // in it yet (its bar shows the capacity set aside), matching the Backlog's initiative list
+  const filteredProjects=projects.filter(p=>(ft==='All'||p.team===ft)&&(!hideDone||!PROJECT_TERMINAL.includes(p.status)))
   const flaggedItems=items.filter(flagStk) // roadmap discussion = stakeholder audience
 
   async function saveDiscussNote(item){
