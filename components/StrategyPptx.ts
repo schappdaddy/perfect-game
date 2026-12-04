@@ -344,7 +344,7 @@ function drawBudgetSlides(pptx:any,strategy:any,{projects,strategyItems,tracks,s
   const fys:number[]=b.fys
   const r=reportData({...b,people,roles,teams})
   const{costed,sumFy,sumAll,fyOf}=r
-  const total=sumAll(costed)
+  // (initiative totals are on each section's first slide)
   const cols=fys.length
 
   // Two sections, each opened by a divider: everyone (employees and contractors together), then
