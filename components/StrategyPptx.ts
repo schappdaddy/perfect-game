@@ -7,6 +7,7 @@
 import { teamShort as tShort, teamColor } from './Teams'
 import { strategyBudget, reportData } from './StrategyData'
 import { CLOSED_STATUSES } from './WorkTypes'
+import { rosterText } from './StrategyBudget'
 
 const PROJECT_TERMINAL=CLOSED_STATUSES
 const BAD='E74C3C',GROUP='C8973A',NAVY='1F2A3C',STEEL='87A5BF',ORANGE='E07B2A',PROPOSED_FILL='F2C6A0',CREAM='FDFBF0',FREEZE='E4E4E4',GOAL_FILL='F8E9DF',INK='1F2A3C',MUTED='6B7280'
@@ -36,9 +37,10 @@ export async function exportStrategiesPptx({strategies,projects,strategyItems,tr
   const pptx=new PptxGenJS()
   pptx.layout='LAYOUT_WIDE' // 13.33 × 7.5 in
   for(const s of strategies){
-    const ctx={projects,strategyItems,tracks,goals,deps,teams,keyDates,keyDateLinks}
+    const ctx={projects,strategyItems,tracks,goals,deps,teams,keyDates,keyDateLinks,projectRoles,strategyRoles,people,roles}
     drawSlide(pptx,s,ctx,'tracks')
     drawSlide(pptx,s,ctx,'teams')
+    drawSlide(pptx,s,ctx,'people')
     drawBudgetSlides(pptx,s,{projects,strategyItems,tracks,strategyRoles,projectRoles,people,roles,teams})
   }
   await pptx.writeFile({fileName:(fileName||(strategies.length===1?strategies[0].name:'Strategies'))+'.pptx'})
@@ -48,13 +50,16 @@ export async function exportStrategiesPptx({strategies,projects,strategyItems,tr
 // useMain (the full-plan deck, printed from the main area): dates, planning state, team,
 // dependencies and staffing from the main roadmap; only tracks and groups from the strategy
 export function addStrategySlides(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,deps,strategyRoles=[],projectRoles=[],people=[],roles=[],teams=[],keyDates=[],keyDateLinks=[],useMain=false}:any,{roadmap=true,budget=true,byTeam=true}:{roadmap?:boolean,budget?:boolean,byTeam?:boolean}={}){
-  const ctx={projects,strategyItems,tracks,goals,deps,teams,keyDates,keyDateLinks,useMain}
+  const ctx={projects,strategyItems,tracks,goals,deps,teams,keyDates,keyDateLinks,useMain,projectRoles,strategyRoles,people,roles}
   // byTeam: also the roadmap with teams as the tracks (left out for one team's own roadmap)
-  if(roadmap){drawSlide(pptx,strategy,ctx,'tracks');if(byTeam)drawSlide(pptx,strategy,ctx,'teams')}
+  // …and the team view with everyone assigned listed at the end of each row
+  if(roadmap){drawSlide(pptx,strategy,ctx,'tracks');if(byTeam)drawSlide(pptx,strategy,ctx,'teams');drawSlide(pptx,strategy,ctx,'people')}
   if(budget)drawBudgetSlides(pptx,strategy,{projects,strategyItems,tracks,strategyRoles,projectRoles,people,roles,teams,useMain})
 }
 
-function drawSlide(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,deps,teams=[],keyDates=[],keyDateLinks=[],useMain=false}:any,mode:'tracks'|'teams'){
+// mode: 'tracks' (by track), 'teams' (by team), or 'people' (by team, with everyone assigned to
+// each initiative in a column at the end of the timeline)
+function drawSlide(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,deps,teams=[],keyDates=[],keyDateLinks=[],useMain=false,projectRoles=[],strategyRoles=[],people=[],roles=[]}:any,mode:'tracks'|'teams'|'people'){
   const sRows=(strategyItems as any[]).filter(r=>r.strategy_id===strategy.id&&r.item_type==='project')
   const live=(projects as any[]).filter(p=>(p.space||'work')==='work').map(p=>{
     const r=sRows.find(x=>x.item_id===p.id)
@@ -62,6 +67,8 @@ function drawSlide(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,de
     return r?{...p,track_id:r.track_id,start_date:r.start_date,end_date:r.end_date,planning_state:r.planning_state||(p.planning_state==='proposed'?'proposed':'planned'),team:r.team??p.team,group_name:r.group_name||null}
       :{...p,track_id:null,planning_state:p.planning_state==='proposed'?'proposed':'planned'}
   })
+  const rosterOfP=(pid:string)=>{const row=sRows.find(x=>x.item_id===pid)
+    return !useMain&&row?.roster_custom?(strategyRoles as any[]).filter(x=>x.strategy_id===strategy.id&&x.project_id===pid):(projectRoles as any[]).filter(x=>x.project_id===pid)}
   const sTracks=(tracks as any[]).filter(t=>t.strategy_id===strategy.id).sort((a,b)=>a.sort_order-b.sort_order)
   const trackIds=new Set(sTracks.map(t=>t.id))
   const sustain=(p:any)=>p.work_type==='sustain'||p.work_type==='saas'||p.planning_state==='bau'
@@ -75,7 +82,7 @@ function drawSlide(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,de
   const winEnd=`${strategy.end_fy}-03-31`
 
   // Geometry (inches)
-  const LX=0.75,LW=3.3,TX=4.15,TW=8.8
+  const LX=0.75,LW=3.3,TX=4.15,PW=mode==='people'?2.9:0,TW=8.8-PW // PW: the people column
   const xAt=(abs:number)=>TX+(abs-startAbs)/nMonths*TW
   const xStart=(iso:string)=>{const{y,m,d}=parts(iso);return xAt(Math.max(startAbs,y*12+m-1+(d-1)/daysIn(y,m)))}
   const xEnd=(iso:string)=>{const{y,m,d}=parts(iso);return xAt(Math.min(endAbs+1,y*12+m-1+d/daysIn(y,m)))}
@@ -154,7 +161,14 @@ function drawSlide(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,de
   function drawPage(pageRows:Row[],pi:number){
     const slide=pptx.addSlide()
     slide.background={color:CREAM}
-    const BODY_TOP=1.65,BODY_BOTTOM=7.0
+    // Key dates get their own strip under the quarters (a second lane when tags would overlap),
+    // so they never cover the quarter labels; the body starts below it
+    const kdTags=shownKds.map(k=>{const x=xStart(k.date),t=`◆ ${k.name} · ${MONTHS[parts(k.date).m-1]} ${parts(k.date).d}`,w=Math.min(2.6,0.2+t.length*0.06);return{k,x,t,w,tx:Math.min(x,TX+TW-w),lane:0}})
+    const laneEnd=[-1,-1]
+    for(const g of kdTags){g.lane=g.tx>laneEnd[0]+0.04?0:g.tx>laneEnd[1]+0.04?1:0;laneEnd[g.lane]=g.tx+g.w}
+    const KD_LANES=kdTags.length?Math.max(...kdTags.map(g=>g.lane))+1:0
+    const KD_H=KD_LANES?KD_LANES*0.24+0.06:0
+    const BODY_TOP=1.65+KD_H,BODY_BOTTOM=7.0
     const rowH=Math.min(0.32,(BODY_BOTTOM-BODY_TOP)/Math.max(pageRows.length,1))
     const fs=Math.max(7,Math.min(13,rowH*58)) // points: the text fills most of the row
     const bodyBottom=BODY_TOP+pageRows.length*rowH
@@ -168,9 +182,12 @@ function drawSlide(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,de
     // Title, and the legend in the space to its right
     slide.addShape(pptx.ShapeType.rect,{x:0.25,y:0,w:0.28,h:7.5,fill:{color:'2F3742'},line:{color:'2F3742'}})
     slide.addText(strategy.name,{x:LX,y:0.18,w:6.2,h:0.6,fontSize:fitFs(strategy.name,6.2,28,true,16),bold:true,color:INK,fontFace:'Calibri',margin:0})
-    slide.addText(mode==='tracks'?'Roadmap by track':'Roadmap by team',{x:LX,y:0.78,w:6.2,h:0.3,fontSize:15,bold:true,color:ORANGE,margin:0})
+    // Planned vs proposed, counted over the whole roadmap
+    const projAll=rows.filter(x=>x.kind==='project'),nProp=projAll.filter(x=>x.p.planning_state==='proposed').length
+    const sub=`${mode==='tracks'?'Roadmap by track':mode==='people'?'Roadmap by team, with people':'Roadmap by team'} · ${projAll.length-nProp} planned · ${nProp} proposed`
+    slide.addText(sub,{x:LX,y:0.78,w:6.2,h:0.3,fontSize:fitFs(sub,6.2,15,true),bold:true,color:ORANGE,margin:0})
     const legend:[string,any][]=[['Consumer Experience',{fill:{color:NAVY},line:{color:NAVY}}],['Operational Efficiency',{fill:{color:STEEL},line:{color:STEEL}}],
-      ['Proposed, not yet planned',{fill:{color:PROPOSED_FILL},line:{color:ORANGE,width:1}}],
+      ['Proposed, not yet planned (labelled PROPOSED)',{fill:{color:PROPOSED_FILL},line:{color:ORANGE,width:1}}],
       [`Code freeze${freeze.length?' ('+[...freeze].sort((a,b)=>((a+8)%12)-((b+8)%12)).map(m=>MONTHS[m-1]).join(', ')+')':''}`,{fill:{color:FREEZE},line:{color:'C9CDD3',width:0.5}}]]
     if(hasGroups)legend.push(['Group: runs together',{fill:{type:'none'},line:{color:GROUP,width:1.5}}])
     if(anyLate)legend.push(['Starts before what it waits on',{fill:{type:'none'},line:{color:BAD,width:1.5}}])
@@ -182,7 +199,7 @@ function drawSlide(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,de
     })
 
     // Header: fiscal years and quarters
-    const HY=BODY_TOP-0.62
+    const HY=1.03
     for(let fy=strategy.start_fy;fy<=strategy.end_fy;fy++){
       const a=Math.max(startAbs,(fy-1)*12+3),b=fy*12+3
       if(b<=startAbs)continue
@@ -203,15 +220,20 @@ function drawSlide(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,de
       const a=(fy-1)*12+3
       if(a>startAbs&&a<=endAbs)slide.addShape(pptx.ShapeType.line,{x:xAt(a),y:BODY_TOP,w:0,h:bodyBottom-BODY_TOP,line:{color:'B8BEC6',width:0.75}})
     }
-    // Key dates: a line down the body and a tag on the quarter row
-    for(const k of shownKds){
-      const x=xStart(k.date),c=hexOf(k.color)
-      slide.addShape(pptx.ShapeType.line,{x,y:HY+0.35,w:0,h:bodyBottom-HY-0.35,line:{color:c,width:2,dashType:'dash'}})
-      const t=`◆ ${k.name} · ${MONTHS[parts(k.date).m-1]} ${parts(k.date).d}`
-      const w=Math.min(2.6,0.2+t.length*0.06)
-      const tx=Math.min(x,TX+TW-w)
-      slide.addText(t,{x:tx,y:HY+0.36,w,h:0.22,fontSize:9,bold:true,color:'FFFFFF',fill:{color:c},valign:'middle',margin:[0,3,0,3]})
+    // Faint lines at each quarter, to read dates off the bars
+    for(let a=startAbs+1;a<=endAbs;a++){
+      if(a%3!==0||a%12===3)continue // quarters start Jan, Apr, Jul, Oct; FY starts (Apr) have their own line
+      slide.addShape(pptx.ShapeType.line,{x:xAt(a),y:BODY_TOP,w:0,h:bodyBottom-BODY_TOP,line:{color:'DCE1E7',width:0.5}})
     }
+    // Key dates: a tag in the strip under the quarters, and a line down the body
+    const KY=HY+0.62
+    for(const g of kdTags){
+      const c=hexOf(g.k.color),ty=KY+g.lane*0.24
+      slide.addShape(pptx.ShapeType.line,{x:g.x,y:ty+0.2,w:0,h:bodyBottom-ty-0.2,line:{color:c,width:2,dashType:'dash'}})
+      slide.addText(g.t,{x:g.tx,y:ty,w:g.w,h:0.21,fontSize:9,bold:true,color:'FFFFFF',fill:{color:c},valign:'middle',margin:[0,3,0,3]})
+    }
+    // The people column's heading, beside the quarters
+    if(PW)slide.addText('People',{x:TX+TW+0.1,y:HY+0.35,w:PW-0.1,h:0.24,fontSize:11,bold:true,color:'4A5568',valign:'middle',margin:0})
 
     // Body
     const yOf=new Map<string,number>(),barOf=new Map<string,{x0:number,x1:number,s:string,e:string|null}>()
@@ -219,7 +241,7 @@ function drawSlide(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,de
       const y=BODY_TOP+i*rowH
       if(r.kind==='section'){
         const light=r.style==='light'
-        slide.addText(r.text,{x:LX,y:y+rowH*0.02,w:TX+TW-LX,h:rowH*0.96,fill:{color:light?'E2E7EE':r.color},color:light?'2D3748':'FFFFFF',bold:true,fontSize:fitFs(r.text!,TX+TW-LX-0.2,Math.max(7,fs*0.88),true),valign:'middle',margin:[0,6,0,6]})
+        slide.addText(r.text,{x:LX,y:y+rowH*0.02,w:TX+TW+PW-LX,h:rowH*0.96,fill:{color:light?'E2E7EE':r.color},color:light?'2D3748':'FFFFFF',bold:true,fontSize:fitFs(r.text!,TX+TW+PW-LX-0.2,Math.max(7,fs*0.88),true),valign:'middle',margin:[0,6,0,6]})
         return
       }
       if(r.kind==='goals'){
@@ -256,6 +278,12 @@ function drawSlide(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,de
       const proposed=p.planning_state==='proposed'
       const fill=proposed?PROPOSED_FILL:teamFill(p.team)
       slide.addShape(pptx.ShapeType.rect,{x:x0,y:y+rowH*0.2,w:x1-x0,h:rowH*0.6,fill:{color:fill},line:{color:proposed?ORANGE:fill,width:proposed?1.25:0}})
+      if(proposed&&x1-x0>0.7)slide.addText('PROPOSED',{x:x0,y:y+rowH*0.2,w:x1-x0,h:rowH*0.6,fontSize:Math.max(6,Math.min(8,rowH*0.6*26)),bold:true,color:'A3521A',align:'center',valign:'middle',margin:0,charSpacing:1})
+      if(PW){
+        const who=rosterText(rosterOfP(p.id),people,roles)||'No one assigned yet'
+        const pf=Math.max(6.5,Math.min(labelFs*0.85,9))
+        slide.addText(clip(who,PW-0.15,pf),{x:TX+TW+0.1,y,w:PW-0.1,h:rowH,fontSize:pf,color:who==='No one assigned yet'?'9AA5B1':'4A5568',valign:'middle',margin:0})
+      }
       yOf.set(p.id,y+rowH/2);barOf.set(p.id,{x0,x1,s:p.start_date,e:p.ongoing?null:p.end_date||null})
       // Drives toward a key date: a dashed connector to its line and a diamond on it (red when it finishes after)
       for(const k of kdsOf(p.id)){
