@@ -347,92 +347,125 @@ function drawBudgetSlides(pptx:any,strategy:any,{projects,strategyItems,tracks,s
   const total=sumAll(costed)
   const cols=fys.length
 
-  // 1 · Summary: headline numbers, full budget vs contractors, CapEx vs OpEx
-  {
-    const slide=baseSlide(pptx,strategy,'Budget summary')
-    const planned=costed.filter((x:any)=>x.state==='planned'),proposed=costed.filter((x:any)=>x.state==='proposed')
-    const nw=costed.filter((x:any)=>x.workType==='new'),su=costed.filter((x:any)=>x.workType!=='new')
-    const bau=Number(strategy.bau_pct)||0
-    const cards:[string,string,string][]=[
-      ['TOTAL BUDGET',fmtUSD(total),`${costed.length} costed initiative${costed.length!==1?'s':''}`],
-      ...fys.map(fy=>[fyLabel(fy),fmtK(sumFy(costed,fy)),total?pctOf(sumFy(costed,fy),total)+' of total':''] as [string,string,string]),
-      ['PLANNED · PROPOSED',`${fmtK(sumAll(planned))} · ${fmtK(sumAll(proposed))}`,`${planned.length} planned, ${proposed.length} proposed`],
-      ['NEW · SUSTAIN',`${pctOf(sumAll(nw),total)} · ${pctOf(sumAll(su),total)}`,`target ${100-bau}/${bau}`],
-      ['CAPEX · OPEX',`${pctOf(sumAll(costed,'capex'),total)} · ${pctOf(sumAll(costed,'opex'),total)}`,`${fmtK(sumAll(costed,'capex'))} · ${fmtK(sumAll(costed,'opex'))}`],
-      ['CONTRACTORS',pctOf(sumAll(costed,'contractor'),total),`${fmtK(sumAll(costed,'contractor'))} of the budget`],
-    ]
-    const cw=12.2/cards.length
-    cards.forEach(([l,v,sub],i)=>{
-      const x=0.75+i*cw
-      slide.addShape(pptx.ShapeType.rect,{x:x+0.03,y:1.3,w:cw-0.08,h:0.95,fill:{color:'FFFFFF'},line:{color:LINE,width:0.75}})
-      slide.addText(l,{x:x+0.1,y:1.34,w:cw-0.2,h:0.22,fontSize:8,bold:true,color:MUTED,margin:0})
-      slide.addText(v,{x:x+0.1,y:1.56,w:cw-0.2,h:0.36,fontSize:fitFs(v,cw-0.25,i===0?16:14,true),bold:true,color:i===0?ORANGE:INK,margin:0})
-      slide.addText(sub,{x:x+0.1,y:1.93,w:cw-0.2,h:0.26,fontSize:fitFs(sub,cw-0.25,8),color:MUTED,margin:0})
+  // Two sections, each opened by a divider: everyone (employees and contractors together), then
+  // contractors only. Each starts with the cost of ownership (what the people cost whether or not
+  // they're assigned) against what's allocated to initiatives.
+  const E=r.ownership(()=>true),C=r.ownership((p:any)=>p.type==='contractor')
+  const sumO=(o:Record<number,number>)=>fys.reduce((t:number,fy:number)=>t+(o[fy]||0),0)
+  const fullAll=sumO(E.full),fullC=sumO(C.full)
+  const divider=(title:string,blurb:string)=>{
+    const sl=pptx.addSlide();sl.background={color:HEAD}
+    sl.addShape(pptx.ShapeType.rect,{x:0.6,y:2.55,w:0.12,h:1.7,fill:{color:'C8973A'},line:{color:'C8973A',width:0}})
+    sl.addText(strategy.name,{x:0.95,y:2.2,w:11.5,h:0.4,fontSize:14,color:'C9D3DF',margin:0})
+    sl.addText(title,{x:0.95,y:2.6,w:11.5,h:0.9,fontSize:36,bold:true,color:'FFFFFF',margin:0})
+    sl.addText(blurb,{x:0.95,y:3.5,w:11.3,h:1.2,fontSize:14,color:'C9D3DF',margin:0,valign:'top'})
+  }
+  const cards=(slide:any,list:[string,string,string][],y=1.3)=>{
+    const cw=12.2/list.length
+    list.forEach(([l,v,sub],ix)=>{
+      const x=0.75+ix*cw
+      slide.addShape(pptx.ShapeType.rect,{x:x+0.03,y,w:cw-0.08,h:0.95,fill:{color:'FFFFFF'},line:{color:LINE,width:0.75}})
+      slide.addText(l,{x:x+0.1,y:y+0.04,w:cw-0.2,h:0.22,fontSize:8,bold:true,color:MUTED,margin:0})
+      slide.addText(v,{x:x+0.1,y:y+0.26,w:cw-0.2,h:0.36,fontSize:fitFs(v,cw-0.25,ix===0?16:14,true),bold:true,color:ix===0?ORANGE:INK,margin:0})
+      slide.addText(sub,{x:x+0.1,y:y+0.63,w:cw-0.2,h:0.26,fontSize:fitFs(sub,cw-0.25,8),color:MUTED,margin:0})
     })
-    if(!costed.length){note(slide,'Nothing is costed yet: assign people (Developer, QA, Product Owner) to initiatives in this strategy.',2.5);return}
-    const cw2=[2.6,...fys.map(()=>(12.2-2.6-1.4-0.8)/cols),1.4,0.8]
-    const rows:any[]=[[th('Full budget vs contractors',{align:'left'}),...fys.map(fy=>th(fyLabel(fy))),th('Total'),th('Share')]]
-    rows.push([td('Full budget',{align:'left',bold:true,color:ORANGE}),...fys.map(fy=>td(fmtUSD(sumFy(costed,fy)),{bold:true,color:ORANGE})),td(fmtUSD(total),{bold:true,color:ORANGE}),td('100%')])
-    rows.push([td('Contractors',{align:'left',bold:true}),...fys.map(fy=>td(fmtUSD(sumFy(costed,fy,'contractor')))),td(fmtUSD(sumAll(costed,'contractor')),{bold:true}),td(pctOf(sumAll(costed,'contractor'),total))])
-    for(const v of r.vendorRows)rows.push([td(`   ${v.v}`,{align:'left',color:MUTED}),...fys.map(fy=>td(fmtK(v.byFy[fy]||0),{color:MUTED})),td(fmtUSD(v.total),{color:MUTED}),td(pctOf(v.total,total),{color:MUTED})])
-    rows.push([td('FTE',{align:'left',bold:true}),...fys.map(fy=>td(fmtUSD(sumFy(costed,fy,'fte')))),td(fmtUSD(sumAll(costed,'fte')),{bold:true}),td(pctOf(sumAll(costed,'fte'),total))])
-    rows.push([th('CapEx vs OpEx',{align:'left'}),...fys.map(()=>th('')),th(''),th('')])
-    const capRows=(label:string,list:any[],strong=false)=>{
-      const t=sumAll(list)
-      rows.push([band(`${label} · ${fmtUSD(t)}`,cols+3,{color:strong?ORANGE:INK})])
-      for(const m of ['capex','opex'] as const)rows.push([td(m==='capex'?'   CapEx':'   OpEx',{align:'left',bold:m==='capex'}),...fys.map(fy=>td(fmtK(sumFy(list,fy,m)))),td(fmtUSD(sumAll(list,m)),{bold:true}),td(pctOf(sumAll(list,m),t))])
-    }
-    capRows('All teams',costed,true)
-    for(const g of r.byTeam){const c=g.list.filter((x:any)=>x.cost?.total>0);if(c.length)capRows(g.team,c)}
-    table(slide,rows,0.75,2.45,cw2)
-    note(slide,'Contractor or FTE comes from each person\'s type in the roster. CapEx is the CapEx-eligible roles\' share of time on build initiatives; support initiatives and other roles are OpEx. Ongoing initiatives are costed to the end of the strategy.')
   }
-
-  // 2 · Budget by team, and team cost vs assigned
-  {
-    const slide=baseSlide(pptx,strategy,'Budget by team')
-    const rows:any[]=[[th('Team',{align:'left'}),th('Costed'),...fys.map(fy=>th(fyLabel(fy))),th('Total'),th('CapEx'),th('OpEx'),th('Share'),th('Contractor %')]]
-    for(const g of r.byTeam){
-      const c=g.list.filter((x:any)=>x.cost?.total>0),t=sumAll(c)
-      rows.push([td(g.team,{align:'left',bold:true}),td(`${c.length}/${g.list.length}`),...fys.map(fy=>td(fyCellRuns(sumFy(c,fy),sumFy(c,fy,'capex'),sumFy(c,fy,'opex')))),td(fmtUSD(t),{bold:true}),td(fmtK(sumAll(c,'capex'))),td(fmtK(sumAll(c,'opex'))),td(pctOf(t,total)),td(pctOf(sumAll(c,'contractor'),t))])
+  // Cost of ownership vs allocated, by FY. key: 'cost' (everyone) or 'contractor'
+  const ownershipSlide=(title:string,O:any,key:'cost'|'contractor',who:string,whoPl:string)=>{
+    const slide=baseSlide(pptx,strategy,title)
+    const full=sumO(O.full),alloc=sumO(O.alloc),un=Math.max(0,full-alloc)
+    const open:Record<number,number>={};for(const fy of fys)open[fy]=Math.max(0,sumFy(costed,fy,key)-(O.allAlloc[fy]||0))
+    const openT=sumO(open),initT=sumAll(costed,key),cap=sumO(O.capex)
+    cards(slide,[
+      ['FULL COST OF OWNERSHIP',fmtUSD(full),`${O.heads} ${O.heads===1?who:whoPl}, every working day`],
+      ['ALLOCATED TO INITIATIVES',fmtUSD(alloc),`${pctOf(alloc,full)} of the full cost`],
+      ['NOT ALLOCATED',fmtUSD(un),`${pctOf(un,full)} of the full cost`],
+      ['OPEN ROLES',fmtUSD(openT),'Roles with no one yet: on top of the full cost'],
+      ['CAPEX · OPEX',`${pctOf(cap,full)} · ${pctOf(full-cap,full)}`,`${fmtK(cap)} · ${fmtK(full-cap)} of the full cost`],
+    ])
+    const rows:any[]=[[th(key==='cost'?'Everyone':'Contractors',{align:'left'}),...fys.map(fy=>th(fyLabel(fy))),th('Total')]]
+    const line=(label:string,fn:(fy:number)=>string,tot:string,o:any={})=>rows.push([td(label,{align:'left',...o}),...fys.map(fy=>td(fn(fy),o)),td(tot,{bold:true,...o})])
+    line('Full cost of ownership',fy=>fmtUSD(O.full[fy]||0),fmtUSD(full),{bold:true,color:ORANGE})
+    line('   Allocated to initiatives',fy=>fmtUSD(O.alloc[fy]||0),fmtUSD(alloc))
+    line('   % allocated',fy=>pctOf(O.alloc[fy]||0,O.full[fy]||0),pctOf(alloc,full),{bold:true})
+    line('   Not allocated',fy=>fmtUSD(Math.max(0,(O.full[fy]||0)-(O.alloc[fy]||0))),fmtUSD(un),{color:'B9770E'})
+    line('   CapEx (capitalisable share of allocated)',fy=>fmtK(O.capex[fy]||0),fmtK(cap),{color:MUTED})
+    line('   OpEx (the rest)',fy=>fmtK(Math.max(0,(O.full[fy]||0)-(O.capex[fy]||0))),fmtK(full-cap),{color:MUTED})
+    rows.push([band('Initiative cost',cols+2)])
+    line('   Allocated people',fy=>fmtUSD(Math.max(0,sumFy(costed,fy,key)-open[fy])),fmtUSD(Math.max(0,initT-openT)))
+    line('   Open roles (not filled yet)',fy=>fmtUSD(open[fy]),fmtUSD(openT),{color:'B9770E'})
+    line('   Total initiative cost',fy=>fmtUSD(sumFy(costed,fy,key)),fmtUSD(initT),{bold:true})
+    if(key==='cost'){
+      const planned=costed.filter((x:any)=>x.state==='planned'),proposed=costed.filter((x:any)=>x.state==='proposed'),nw=costed.filter((x:any)=>x.workType==='new'),su=costed.filter((x:any)=>x.workType!=='new')
+      line('      Planned · proposed',fy=>`${fmtK(sumFy(planned,fy))} · ${fmtK(sumFy(proposed,fy))}`,`${fmtK(sumAll(planned))} · ${fmtK(sumAll(proposed))}`,{color:MUTED})
+      line('      New · sustain',fy=>`${fmtK(sumFy(nw,fy))} · ${fmtK(sumFy(su,fy))}`,`${pctOf(sumAll(nw),initT)} · ${pctOf(sumAll(su),initT)} (target ${100-(Number(strategy.bau_pct)||0)}/${Number(strategy.bau_pct)||0})`,{color:MUTED})
     }
-    rows.push([td('Total',{align:'left',bold:true,color:ORANGE}),td(''),...fys.map(fy=>td(fyCellRuns(sumFy(costed,fy),sumFy(costed,fy,'capex'),sumFy(costed,fy,'opex'),true),{color:ORANGE})),td(fmtUSD(total),{bold:true,color:ORANGE}),td(fmtK(sumAll(costed,'capex')),{bold:true}),td(fmtK(sumAll(costed,'opex')),{bold:true}),td(''),td(pctOf(sumAll(costed,'contractor'),total),{bold:true})])
-    const fw=(12.2-2.4-0.7-1.1-0.8-0.8-0.6-0.9)/cols
-    table(slide,rows,0.75,1.3,[2.4,0.7,...fys.map(()=>fw),1.1,0.8,0.8,0.6,0.9])
-    note(slide,'C = CapEx, O = OpEx. A project\'s cost counts toward the team that owns it, including Retail Program people working on it.')
+    table(slide,rows,0.75,2.45,[3.4,...fys.map(()=>(12.2-3.4-1.6)/cols),1.6])
+    note(slide,`Full cost of ownership: ${key==='cost'?'everyone on the teams':'every contractor on the teams'}, 8 hours × every working day of the fiscal year × their rate, assigned or not. Allocated: the part of that time assigned to initiatives in this strategy. Open roles are roster roles with no one in them yet, costed at the role's rate: cost on top of the people you have.`)
   }
-
-  // 3 · Team cost vs assigned, by FY
-  {
-    const fyIdx=(fy:number)=>b.quarters.map((q:any,i:number)=>q.fy===fy?i:-1).filter((i:number)=>i>=0)
-    const sumQ=(cells:any[],idx:number[],k:'full'|'assigned'|'capex')=>idx.reduce((s,i)=>s+cells[i][k],0)
-    const all=b.quarters.map((_:any,i:number)=>i)
-    const capRowsT:any[]=[[th('Team cost vs assigned',{align:'left'}),...fys.map(fy=>th(fyLabel(fy))),th('Total')]]
-    const capTotals=b.quarters.map((_:any,i:number)=>({full:r.teamCap.reduce((s:number,t:any)=>s+t.cells[i].full,0),assigned:r.teamCap.reduce((s:number,t:any)=>s+t.cells[i].assigned,0),capex:r.teamCap.reduce((s:number,t:any)=>s+t.cells[i].capex,0)}))
-    for(const t of [...r.teamCap,...(r.teamCap.length>1?[{team:'All teams',heads:r.teamCap.reduce((s:number,x:any)=>s+x.heads,0),cells:capTotals}]:[])]){
-      capRowsT.push([band(`${t.team} · ${t.heads} ${t.heads===1?'person':'people'}`,cols+2,{color:t.team==='All teams'?ORANGE:INK})])
-      const line=(label:string,fn:(idx:number[])=>string,o:any={})=>capRowsT.push([td(label,{align:'left',...o}),...fys.map(fy=>td(fn(fyIdx(fy)),o)),td(fn(all),{bold:true,...o})])
-      line('   Team cost',idx=>fmtK(sumQ(t.cells,idx,'full')))
-      line('   Assigned (CapEx · OpEx)',idx=>{const a=sumQ(t.cells,idx,'assigned'),c=sumQ(t.cells,idx,'capex');return a?`${fmtK(a)} (${fmtK(c)} · ${fmtK(a-c)})`:'—'})
-      line('   Unassigned',idx=>{const u=sumQ(t.cells,idx,'full')-sumQ(t.cells,idx,'assigned');return u>1?fmtK(u):'—'},{color:'B9770E'})
-      line('   % assigned',idx=>pctOf(sumQ(t.cells,idx,'assigned'),sumQ(t.cells,idx,'full')))
+  // Groups (teams or vendors): full cost, allocated and % by FY, four groups to a slide
+  const groupSlides=(title:string,groups:{label:string,list:any[]}[],noteText:string)=>{
+    const g0=(title.split(' · ')[1]||'').replace(/^by /,'');const header=[th(g0?g0[0].toUpperCase()+g0.slice(1):'Group',{align:'left'}),...fys.map(fy=>th(fyLabel(fy))),th('Total')]
+    const blocks:any[][]=[]
+    const tot=(list:any[],k:'full'|'alloc')=>fys.reduce((t:number,fy:number)=>t+list.reduce((u:number,x:any)=>u+(x[k][fy]||0),0),0)
+    for(const g of groups){
+      const fy=(k:'full'|'alloc',f:number)=>g.list.reduce((u:number,x:any)=>u+(x[k][f]||0),0)
+      const F=tot(g.list,'full'),A=tot(g.list,'alloc')
+      blocks.push([
+        [band(`${g.label} · ${g.list.length} ${g.list.length===1?'person':'people'}`,cols+2)],
+        [td('   Full cost of ownership',{align:'left'}),...fys.map(f=>td(fmtK(fy('full',f)))),td(fmtUSD(F),{bold:true})],
+        [td('   Allocated to initiatives',{align:'left'}),...fys.map(f=>td(fmtK(fy('alloc',f)))),td(fmtUSD(A),{bold:true})],
+        [td('   % allocated',{align:'left',bold:true}),...fys.map(f=>td(pctOf(fy('alloc',f),fy('full',f)),{bold:true})),td(pctOf(A,F),{bold:true})],
+        [td('   Not allocated',{align:'left',color:'B9770E'}),...fys.map(f=>td(fmtK(Math.max(0,fy('full',f)-fy('alloc',f))),{color:'B9770E'})),td(fmtUSD(Math.max(0,F-A)),{bold:true,color:'B9770E'})],
+      ])
     }
-    // Each team is 5 rows; split across slides so the table never runs off the page
     const colW=[3,...fys.map(()=>(12.2-3-1.6)/cols),1.6]
-    const blocks:any[][]=[];for(let i=1;i<capRowsT.length;i+=5)blocks.push(capRowsT.slice(i,i+5))
+    if(!blocks.length){const sl=baseSlide(pptx,strategy,title);note(sl,'No one here.',2);return}
     for(let i=0,n=1;i<blocks.length;i+=4,n++){
-      const slide=baseSlide(pptx,strategy,`Team cost vs assigned${n>1?' (continued)':''}`)
-      table(slide,[capRowsT[0],...blocks.slice(i,i+4).flat()],0.75,1.3,colW)
-      note(slide,'Team cost is every active person on the team at 520 hours a quarter (2,080 a year) × their rate. Assigned is the share of that time on initiatives in this strategy, split into CapEx and OpEx; unassigned time is OpEx. People count under their own team.')
+      const slide=baseSlide(pptx,strategy,`${title}${n>1?' (continued)':''}`)
+      table(slide,[header,...blocks.slice(i,i+4).flat()],0.75,1.3,colW)
+      note(slide,noteText)
+    }
+  }
+  // People: allocated, full cost and % by FY, grouped
+  const peopleSlides=(title:string,groups:{label:string,list:any[]}[],showVendor:boolean,noteText:string)=>{
+    const header=[th(showVendor?'Contractor':'Person',{align:'left'}),th(showVendor?'Role · team':'Role',{align:'left'}),...fys.map(fy=>th(fyLabel(fy))),th('Allocated'),th('Full cost'),th('%'),th('Working on',{align:'left'})]
+    const body:any[]=[]
+    for(const g of groups){
+      const A=g.list.reduce((t:number,x:any)=>t+sumO(x.alloc),0),F=g.list.reduce((t:number,x:any)=>t+sumO(x.full),0)
+      body.push([band(`${g.label} · ${fmtUSD(A)} of ${fmtUSD(F)} allocated (${pctOf(A,F)})`,cols+6)])
+      for(const x of g.list){
+        const a=sumO(x.alloc),f=sumO(x.full)
+        const role=(x.role||'—')+(showVendor?(x.team?` · ${x.team}`:''):(x.person.type==='contractor'?` · contractor${x.person.vendor?` (${x.person.vendor})`:''}`:''))
+        const leaves=x.person.termination_date?` · leaves ${fmtMon(x.person.termination_date)}`:''
+        body.push([td(x.person.name+leaves,{align:'left',bold:true}),td(role,{align:'left',color:MUTED,fontSize:8}),
+          ...fys.map(fy=>{const v=x.full[fy]?Math.round((x.alloc[fy]||0)/x.full[fy]*100):0;return td(v<1?'·':v+'%',{bold:v>=1,color:v<1?'B8BEC6':v>=99.5?'1E8449':'B9770E'})}),
+          td(a?fmtK(a):'—',{bold:!!a}),td(fmtK(f),{color:MUTED}),td(pctOf(a,f),{bold:true}),td(x.projects.join(', ')||'Available',{align:'left',fontSize:8,color:x.projects.length?INK:MUTED})])
+      }
+    }
+    const fw=(12.2-2.0-2.2-0.9-0.9-0.6-2.8)/cols
+    const colW=[2.0,2.2,...fys.map(()=>fw),0.9,0.9,0.6,2.8]
+    const per=18
+    if(!body.length){const sl=baseSlide(pptx,strategy,title);note(sl,'No one here.',2);return}
+    for(let i=0,n=1;i<body.length;i+=per,n++){
+      const slide=baseSlide(pptx,strategy,`${title}${n>1?' (continued)':''}`)
+      table(slide,[header,...body.slice(i,i+per)],0.75,1.3,colW)
+      note(slide,noteText)
     }
   }
 
-  // 4 · Budget by initiative, grouped by team (continues over as many slides as needed)
+  // ═══ Section A · Everyone ═══
+  divider('Budget · everyone','Employees and contractors together. First the full cost of ownership (everyone on the teams, assigned or not) against what\'s allocated to initiatives, then by team, by initiative and by person.')
+  ownershipSlide('Everyone · cost of ownership vs allocated',E,'cost','person','people')
+  if(!costed.length){const sl=baseSlide(pptx,strategy,'Everyone · by initiative');note(sl,'Nothing is costed yet: assign people to initiatives in this strategy.',2)}
+  groupSlides('Everyone · by team',r.personTeams.map((t:string)=>({label:t,list:E.list.filter((x:any)=>x.team===t)})).filter((g:any)=>g.list.length),
+    'Each team\'s people at their full cost of ownership, and the part allocated to initiatives in this strategy. People count under their own team, whatever initiatives they work on.')
+  // A3 · Everyone · by initiative, grouped by team (continues over as many slides as needed)
   {
-    const header=[th('Initiative',{align:'left'}),th('Dates',{align:'left'}),th('People',{align:'left'}),...fys.map(fy=>th(fyLabel(fy))),th('Total'),th('CapEx'),th('OpEx')]
+    const header=[th('Initiative',{align:'left'}),th('Dates',{align:'left'}),th('People',{align:'left'}),...fys.map(fy=>th(fyLabel(fy))),th('Total'),th('% of full'),th('CapEx'),th('OpEx')]
     const body:any[]=[]
     for(const g of r.byTeam){
-      body.push({h:0.28,cells:[band(g.team.toUpperCase(),cols+6)]})
+      body.push({h:0.28,cells:[band(g.team.toUpperCase(),cols+7)]})
       for(const x of g.list){
         const names=r.peopleText(x)||'No one assigned yet'
         const tag=(x.state==='proposed'?' (proposed)':'')+(x.workType==='sustain'?' · sustain':x.workType==='saas'?' · SaaS':'')
@@ -441,103 +474,52 @@ function drawBudgetSlides(pptx:any,strategy:any,{projects,strategyItems,tracks,s
         // Rows grow with the people list (about 48 characters a line at this size)
         const lines=Math.max(1,Math.ceil(names.length/48))
         body.push({h:Math.max(costedRow?0.5:0.28,0.12+lines*0.15),cells:[td(x.p.name+tag,{align:'left',bold:true}),td(dates,{align:'left',color:MUTED}),td(names,{align:'left',color:MUTED,fontSize:8}),
-          ...(costedRow?[...fys.map(fy=>td(fyCellRuns(fyOf(x,fy,'cost'),fyOf(x,fy,'capex'),fyOf(x,fy,'opex')))),td(fmtUSD(sumAll([x])),{bold:true}),td(fmtK(sumAll([x],'capex'))),td(fmtK(sumAll([x],'opex')))]
-            :[td(`Not costed: ${x.reason||'no cost'}`,{colspan:cols+3,align:'center',color:'B9770E'})])]})
+          ...(costedRow?[...fys.map(fy=>td(fyCellRuns(fyOf(x,fy,'cost'),fyOf(x,fy,'capex'),fyOf(x,fy,'opex')))),td(fmtUSD(sumAll([x])),{bold:true}),td(pctOf(sumAll([x]),fullAll),{color:MUTED}),td(fmtK(sumAll([x],'capex'))),td(fmtK(sumAll([x],'opex')))]
+            :[td(`Not costed: ${x.reason||'no cost'}`,{colspan:cols+4,align:'center',color:'B9770E'})])]})
       }
-      body.push({h:0.3,cells:[td(`${g.team} subtotal`,{align:'left',bold:true,color:MUTED,colspan:3}),...fys.map(fy=>td(fmtK(sumFy(g.list,fy)),{bold:true})),td(fmtUSD(sumAll(g.list)),{bold:true}),td(fmtK(sumAll(g.list,'capex')),{bold:true}),td(fmtK(sumAll(g.list,'opex')),{bold:true})]})
+      body.push({h:0.3,cells:[td(`${g.team} subtotal`,{align:'left',bold:true,color:MUTED,colspan:3}),...fys.map(fy=>td(fmtK(sumFy(g.list,fy)),{bold:true})),td(fmtUSD(sumAll(g.list)),{bold:true}),td(pctOf(sumAll(g.list),fullAll),{bold:true}),td(fmtK(sumAll(g.list,'capex')),{bold:true}),td(fmtK(sumAll(g.list,'opex')),{bold:true})]})
     }
-    const fw=(12.2-2.8-1.3-2.8-1.0-0.75-0.75)/cols
-    const colW=[2.8,1.3,2.8,...fys.map(()=>fw),1.0,0.75,0.75]
+    const fw=(12.2-2.6-1.2-2.6-1.0-0.7-0.7-0.7)/cols
+    const colW=[2.6,1.2,2.6,...fys.map(()=>fw),1.0,0.7,0.7,0.7]
     let page:any[]=[],h=0,n=0
-    const flush=()=>{if(!page.length)return;n++;const slide=baseSlide(pptx,strategy,`Budget by initiative${n>1?' (continued)':''}`);table(slide,[header,...page.map(p=>p.cells)],0.75,1.3,colW);page=[];h=0}
+    const flush=()=>{if(!page.length)return;n++;const slide=baseSlide(pptx,strategy,`Everyone · by initiative${n>1?' (continued)':''}`);table(slide,[header,...page.map(p=>p.cells)],0.75,1.3,colW)
+      note(slide,'What each initiative costs (employees and contractors, open roles included). "% of full" is its share of the full cost of ownership of everyone.');page=[];h=0}
     for(const row of body){if(h+row.h>5.4)flush();page.push(row);h+=row.h}
     flush()
   }
 
-  // 5 · Capacity by person, by FY (continues over as many slides as needed)
-  {
-    const fyIdx=(fy:number)=>b.quarters.map((q:any,i:number)=>q.fy===fy?i:-1).filter((i:number)=>i>=0)
-    const header=[th('Person',{align:'left'}),th('Role',{align:'left'}),...fys.map(fy=>th(fyLabel(fy))),th('Cost'),th('Working on',{align:'left'})]
-    const body:any[]=[]
-    for(const g of r.staff){
-      body.push([band(g.team.toUpperCase(),cols+4)])
-      for(const x of g.list){
-        const role=x.role+(x.person.type==='contractor'?` · contractor${x.person.vendor?` (${x.person.vendor})`:''}`:'')
-        const leaves=x.person.termination_date?` · leaves ${fmtMon(x.person.termination_date)}`:''
-        body.push([td(x.person.name+leaves,{align:'left',bold:true}),td(role,{align:'left',color:MUTED,fontSize:8}),
-          ...fys.map(fy=>{const idx=fyIdx(fy);const v=idx.reduce((s:number,i:number)=>s+x.cells[i],0)/idx.length;return td(v<1?'·':Math.round(v)+'%',{bold:v>=1,color:v<1?'B8BEC6':v>=99.5?'1E8449':'B9770E'})}),
-          td(x.cost?fmtUSD(x.cost):'—'),td(x.projects.join(', ')||'Available',{align:'left',fontSize:8,color:x.projects.length?INK:MUTED})])
-      }
-    }
-    const fw=(12.2-2.3-2.2-1.0-3.2)/cols
-    const colW=[2.3,2.2,...fys.map(()=>fw),1.0,3.2]
-    const per=19
-    for(let i=0,n=1;i<body.length;i+=per,n++){
-      const slide=baseSlide(pptx,strategy,`Capacity by person${n>1?' (continued)':''}`)
-      table(slide,[header,...body.slice(i,i+per)],0.75,1.3,colW)
-      note(slide,'Share of each fiscal year\'s working days the person is assigned to initiatives in this strategy. A person on two overlapping initiatives is 50% on each for that time.')
-    }
-  }
+  peopleSlides('Everyone · by person',r.personTeams.map((t:string)=>({label:t,list:E.list.filter((x:any)=>x.team===t)})).filter((g:any)=>g.list.length),false,
+    'FY columns: the share of each fiscal year\'s working days the person is allocated to initiatives in this strategy. Allocated and full cost are over all the fiscal years shown. Someone on two overlapping initiatives is split evenly between them.')
 
-  // 6 · Contractors: by vendor, by person, by initiative
+  // ═══ Section B · Contractors only ═══
+  divider('Budget · contractors only','Contractors only, the same way: their full cost of ownership against what\'s allocated to initiatives, then by vendor, by person and by initiative. Every number in this section is contractors only.')
+  ownershipSlide('Contractors · cost of ownership vs allocated',C,'contractor','contractor','contractors')
+  const byVendor=[...new Set(C.list.map((x:any)=>x.vendor))].map((v:any)=>({label:String(v),list:C.list.filter((x:any)=>x.vendor===v)}))
+    .sort((a:any,b:any)=>b.list.reduce((t:number,x:any)=>t+sumO(x.full),0)-a.list.reduce((t:number,x:any)=>t+sumO(x.full),0))
+  groupSlides('Contractors · by vendor',byVendor,`Each vendor's contractors at their full cost of ownership, and the part allocated to initiatives in this strategy. All contractors: ${fmtUSD(fullC)} full cost, ${fmtUSD(sumO(C.alloc))} allocated (${pctOf(sumO(C.alloc),fullC)}).`)
+  peopleSlides('Contractors · by person',byVendor,true,'FY columns: the share of each fiscal year\'s working days the contractor is allocated to initiatives in this strategy. Allocated and full cost are over all the fiscal years shown.')
+  // B4 · Contractor cost by initiative, grouped by team
   {
-    const allC=sumAll(costed,'contractor'),allT=sumAll(costed)
-    // 6a · By vendor
-    {
-      const slide=baseSlide(pptx,strategy,'Contractors by vendor')
-      const rows:any[]=[[th('Vendor',{align:'left'}),th('People'),...fys.map(fy=>th(fyLabel(fy))),th('Total'),th('Share')]]
-      for(const v of r.vendorRows){
-        const g=r.contractorVendors.find((x:any)=>x.vendor===v.v),n=g?g.list.filter((c:any)=>c.total>0).length:0
-        rows.push([td(v.v,{align:'left',bold:true}),td(String(n)),...fys.map(fy=>td(fmtUSD(v.byFy[fy]||0))),td(fmtUSD(v.total),{bold:true}),td(pctOf(v.total,allC))])
-      }
-      rows.push([td('All contractors',{align:'left',bold:true,color:ORANGE}),td(String(r.contractorVendors.reduce((s:number,g:any)=>s+g.list.filter((c:any)=>c.total>0).length,0)),{bold:true,color:ORANGE}),
-        ...fys.map(fy=>td(fmtUSD(sumFy(costed,fy,'contractor')),{bold:true,color:ORANGE})),td(fmtUSD(allC),{bold:true,color:ORANGE}),td('100%',{color:ORANGE})])
-      const fw=(12.2-3.2-0.9-1.4-0.9)/cols
-      table(slide,rows,0.75,1.3,[3.2,0.9,...fys.map(()=>fw),1.4,0.9])
-      note(slide,`Contractors are ${pctOf(allC,allT)} of this strategy's budget (${fmtUSD(allC)} of ${fmtUSD(allT)}). Share is of the contractor total.`)
-    }
-    // 6b · By person, grouped by vendor
-    {
-      const header=[th('Contractor',{align:'left'}),th('Role · team',{align:'left'}),th('Rate'),...fys.map(fy=>th(fyLabel(fy))),th('Total'),th('Working on',{align:'left'})]
-      const body:any[]=[]
-      for(const g of r.contractorVendors){
-        body.push([band(`${String(g.vendor).toUpperCase()} · ${fmtUSD(g.total)}`,cols+5)])
-        for(const c of g.list)body.push([td(c.person.name,{align:'left',bold:true}),td(`${c.role||'—'}${c.person.team?` · ${c.person.team}`:''}`,{align:'left',color:MUTED,fontSize:8}),
-          td(c.rate?`$${Math.round(c.rate)}/h`:'—',{color:MUTED}),...fys.map(fy=>td(c.byFy[fy]?fmtK(c.byFy[fy]):'·',{color:c.byFy[fy]?INK:'B8BEC6'})),
-          td(c.total?fmtUSD(c.total):'—',{bold:!!c.total}),td(c.projects.join(', ')||'Not assigned',{align:'left',fontSize:8,color:c.projects.length?INK:MUTED})])
-      }
-      const fw=(12.2-2.0-2.4-0.8-1.1-3.0)/cols
-      const colW=[2.0,2.4,0.8,...fys.map(()=>fw),1.1,3.0]
-      const per=18
-      if(!body.length){const slide=baseSlide(pptx,strategy,'Contractors by person');note(slide,'No contractors.')}
-      for(let i=0,n=1;i<body.length;i+=per,n++){
-        const slide=baseSlide(pptx,strategy,`Contractors by person${n>1?' (continued)':''}`)
-        table(slide,[header,...body.slice(i,i+per)],0.75,1.3,colW)
-        note(slide,'Each contractor\'s cost on this strategy\'s initiatives: assigned days x 8 hours x rate. Someone on two overlapping initiatives is split evenly between them.')
+    const header=[th('Initiative',{align:'left'}),th('Contractors',{align:'left'}),...fys.map(fy=>th(fyLabel(fy))),th('Total'),th('Of initiative'),th('% of full')]
+    const body:any[]=[]
+    for(const g of r.byTeam){
+      const list=g.list.filter((x:any)=>sumAll([x],'contractor')>0)
+      if(!list.length)continue
+      body.push({h:0.28,cells:[band(`${g.team.toUpperCase()} · ${fmtUSD(sumAll(list,'contractor'))}`,cols+5)]})
+      for(const x of list.sort((a:any,b:any)=>sumAll([b],'contractor')-sumAll([a],'contractor'))){
+        const who=r.contractorsOn(x).join(', ')||'Open contractor roles',lines=Math.max(1,Math.ceil(who.length/48))
+        body.push({h:Math.max(0.3,0.12+lines*0.15),cells:[td(x.p.name,{align:'left',bold:true}),td(who,{align:'left',color:MUTED,fontSize:8}),
+          ...fys.map(fy=>td(fyOf(x,fy,'contractor')?fmtK(fyOf(x,fy,'contractor')):'·',{color:fyOf(x,fy,'contractor')?INK:'B8BEC6'})),
+          td(fmtUSD(sumAll([x],'contractor')),{bold:true}),td(pctOf(sumAll([x],'contractor'),sumAll([x])),{color:MUTED}),td(pctOf(sumAll([x],'contractor'),fullC),{color:MUTED})]})
       }
     }
-    // 6c · By initiative, grouped by team
-    {
-      const header=[th('Initiative',{align:'left'}),th('Contractors',{align:'left'}),...fys.map(fy=>th(fyLabel(fy))),th('Total'),th('Of initiative')]
-      const body:any[]=[]
-      for(const g of r.byTeam){
-        const list=g.list.filter((x:any)=>sumAll([x],'contractor')>0)
-        if(!list.length)continue
-        body.push({h:0.28,cells:[band(`${g.team.toUpperCase()} · ${fmtUSD(sumAll(list,'contractor'))}`,cols+4)]})
-        for(const x of list.sort((a:any,b:any)=>sumAll([b],'contractor')-sumAll([a],'contractor'))){
-          const who=r.contractorsOn(x).join(', ')||'—',lines=Math.max(1,Math.ceil(who.length/52))
-          body.push({h:Math.max(0.3,0.12+lines*0.15),cells:[td(x.p.name,{align:'left',bold:true}),td(who,{align:'left',color:MUTED,fontSize:8}),
-            ...fys.map(fy=>td(fyOf(x,fy,'contractor')?fmtK(fyOf(x,fy,'contractor')):'·',{color:fyOf(x,fy,'contractor')?INK:'B8BEC6'})),
-            td(fmtUSD(sumAll([x],'contractor')),{bold:true}),td(pctOf(sumAll([x],'contractor'),sumAll([x])),{color:MUTED})]})
-        }
-      }
-      const fw=(12.2-3.0-3.0-1.1-1.0)/cols
-      const colW=[3.0,3.0,...fys.map(()=>fw),1.1,1.0]
-      let page:any[]=[],h=0,n=0
-      const flush=()=>{if(!page.length)return;n++;const slide=baseSlide(pptx,strategy,`Contractor cost by initiative${n>1?' (continued)':''}`);table(slide,[header,...page.map(p=>p.cells)],0.75,1.3,colW)
-        note(slide,'Only initiatives with contractor cost. "Of initiative" is the contractor share of that initiative\'s cost.');page=[];h=0}
-      for(const row of body){if(h+row.h>5.4)flush();page.push(row);h+=row.h}
-      flush()
-    }
+    const fw=(12.2-2.8-2.8-1.1-0.9-0.8)/cols
+    const colW=[2.8,2.8,...fys.map(()=>fw),1.1,0.9,0.8]
+    let page:any[]=[],h=0,n=0
+    const flush=()=>{if(!page.length)return;n++;const slide=baseSlide(pptx,strategy,`Contractors · by initiative${n>1?' (continued)':''}`);table(slide,[header,...page.map(pp=>pp.cells)],0.75,1.3,colW)
+      note(slide,'Contractor cost of each initiative (open contractor roles included). "Of initiative": the contractor share of that initiative\'s cost. "% of full": its share of all contractors\' full cost of ownership.');page=[];h=0}
+    for(const row of body){if(h+row.h>5.4)flush();page.push(row);h+=row.h}
+    if(!body.length){const sl=baseSlide(pptx,strategy,'Contractors · by initiative');note(sl,'No contractor cost on any initiative.',2)}
+    flush()
   }
 }
