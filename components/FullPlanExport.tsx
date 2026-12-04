@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import { useMilestoneTypes } from './MilestoneTypes'
 import { useKeyDates } from './KeyDates'
+import { useIntakeStages } from './Intake'
 import { fyQuarterOf, monthKeyOf, quarterLabel } from './Releases'
 
 // "⬇ Full plan" in the top bar: one PowerPoint of the whole plan, top to bottom. Pick the
@@ -32,6 +33,7 @@ export function FullPlanButton(props:any){
 // lockTeam: a team's own plan (the Teams page); startN0: which four quarters to start on
 export function FullPlanDialog({onClose,strategies=[],projects,items,epics,releases,milestones,sprints,strategyItems,tracks,goals,deps,strategyRoles,projectRoles,people,roles,teams,workTypeOf,epicWorkTypeOf,lockTeam,startN0=0}:any){
   const kd=useKeyDates() // key dates on the strategy slides
+  const intakeStages=useIntakeStages() // the roadmap slides' status column
   const mTypes=useMilestoneTypes()
   const cur=fyQuarterOf(monthKeyOf(new Date()))
   const [startN,setStartN]=useState(startN0)
@@ -55,7 +57,7 @@ export function FullPlanDialog({onClose,strategies=[],projects,items,epics,relea
     setBusy(true)
     try{
       const{exportFullPlanPptx}=await import('./PlanDeck')
-      await exportFullPlanPptx({strategy,strategyCtx:{projects,strategyItems,tracks,goals,deps,strategyRoles,projectRoles,people,roles,teams,keyDates:kd.keyDates,keyDateLinks:kd.links},
+      await exportFullPlanPptx({strategy,strategyCtx:{intakeStages,releases,projects,strategyItems,tracks,goals,deps,strategyRoles,projectRoles,people,roles,teams,keyDates:kd.keyDates,keyDateLinks:kd.links},
         plan:{items,epics,projects,releases,milestones,mTypes,sprints,start,team,wt,teams,workTypeOf,epicWorkTypeOf},sections:sec,detailTeams:(teams as string[]).filter(t=>detailTeams.includes(t)),
         fileName:`${team!=='__all'?`${team} plan`:'Full plan'} ${quarterLabel(start.fy,start.q)} - ${quarterLabel(end.fy,end.q)}`})
       onClose()

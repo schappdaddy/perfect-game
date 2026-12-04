@@ -7,6 +7,7 @@ import { StrategyReport } from './StrategyReport'
 import { WT_LABEL, WT_COLOR, WORK_TYPE_KEYS, workTypeOfProject, capacityShare, CLOSED_STATUSES, isBug, isClosed } from './WorkTypes'
 import { exportStrategiesPptx } from './StrategyPptx'
 import { useKeyDates, KeyDateLines, KeyDateFlags, KeyDateForm, fmtKeyDate } from './KeyDates'
+import { useIntakeStages } from './Intake'
 import { LOCK_CLR, fmtMonthKey } from './Releases'
 import { StrategyBudgetPanel, StaffingSection, computeAllocation, slotted, overlapsFor, SLOTS, SHARED_TEAM, rosterText } from './StrategyBudget'
 
@@ -64,6 +65,7 @@ const TEMPLATE={
 
 export default function StrategyTab({releases=[],projects:mainProjects,setProjects,strategies,setStrategies,tracks,setTracks,goals,setGoals,deps:allDeps,setDeps,people,teams,onOpenProject,openAssistant,items=[],epics:mainEpics=[],setEpics,strategyItems=[],setStrategyItems,roles=[],projectRoles=[],setProjectRoles,strategyRoles=[],setStrategyRoles}:any){
   const allTeams=useTeams()
+  const intakeStages=useIntakeStages() // for the status column on the PowerPoint roadmaps
   const kdApi=useKeyDates() // shared key dates (flagship opening…) and this app's initiative links
   // The promoted strategy (the most recently promoted): the one the rest of the app uses
   const liveId=(strategies as any[]).filter((x:any)=>x.promoted_at).sort((x:any,y:any)=>String(y.promoted_at).localeCompare(String(x.promoted_at)))[0]?.id||null
@@ -913,7 +915,7 @@ export default function StrategyTab({releases=[],projects:mainProjects,setProjec
                 <button onClick={()=>setPptPick(null)} style={{background:'none',border:'1px solid #243447',borderRadius:6,color:'#7A8FA6',fontSize:12,padding:'7px 14px',cursor:'pointer'}}>Cancel</button>
                 <button disabled={!pptPick.size||exporting} onClick={async()=>{
                     const pick=(strategies as any[]).filter((x:any)=>pptPick.has(x.id));setPptPick(null);setExporting(true)
-                    try{await exportStrategiesPptx({strategies:pick,projects:mainProjects,strategyItems,tracks,goals,deps:allDeps,strategyRoles,projectRoles,people,roles,teams,keyDates:kdApi.keyDates,keyDateLinks:kdApi.links})}
+                    try{await exportStrategiesPptx({intakeStages,releases,strategies:pick,projects:mainProjects,strategyItems,tracks,goals,deps:allDeps,strategyRoles,projectRoles,people,roles,teams,keyDates:kdApi.keyDates,keyDateLinks:kdApi.links})}
                     catch(err:any){alert('Failed to build the PowerPoint: '+(err?.message||err))}
                     finally{setExporting(false)}
                   }} style={{background:'#C8973A',border:'none',borderRadius:6,color:'#0D1B2A',fontSize:12,fontWeight:800,padding:'7px 16px',cursor:'pointer',opacity:pptPick.size?1:0.5}}>⬇ Download ({pptPick.size})</button>
