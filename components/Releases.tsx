@@ -75,21 +75,20 @@ export const SCOPE_LOCK_DAYS=14
 export const LOCK_CLR='#48C9B0' // scope-lock lines and labels (teal: apart from releases, key dates and today)
 // A release month's scope lock (none for months with no release)
 export const scopeLockOf=(releases:any[],k:string|null|undefined)=>{const r=releaseOf(releases,k);return r&&!r.no_release?r.scope_lock_date||null:null}
-// Work given a release is due by that release's scope lock, so its end date moves to the lock
-// when it ends after it, or still has the old release's default end (its lock, its date or the
-// end of its month). An earlier end of its own stays. Undated work stays undated.
+// Work given a release is done when that release goes out, so its end date moves to the release
+// date when it ends after it, or still has the old release's default end (its date, its scope lock
+// or the end of its month). An earlier end of its own stays; undated work stays undated.
 export function releaseEndFields(releases:any[],x:any,month:string|null|undefined):{end_date?:string,start_date?:string}{
-  const L=month?scopeLockOf(releases,month):null
-  if(!L||!x?.end_date)return{}
+  const r=month?releaseOf(releases,month):null
+  const T=r&&!r.no_release?r.release_date||null:null
+  if(!T||!x?.end_date)return{}
   const old=x.release_month||null
-  const oldDefaults=old?[scopeLockOf(releases,old),releaseOf(releases,old)?.release_date,lastDay(old)].filter(Boolean):[]
-  if(x.end_date===L||(x.end_date<L&&!oldDefaults.includes(x.end_date)))return{}
-  const f:any={end_date:L}
-  if(x.start_date&&x.start_date>L)f.start_date=`${L.slice(0,7)}-01`
+  const oldDefaults=old?[releaseOf(releases,old)?.release_date,scopeLockOf(releases,old),lastDay(old)].filter(Boolean):[]
+  if(x.end_date===T||(x.end_date<T&&!oldDefaults.includes(x.end_date)))return{}
+  const f:any={end_date:T}
+  if(x.start_date&&x.start_date>T)f.start_date=`${T.slice(0,7)}-01`
   return f
 }
-// Work tagged to release k that's planned to end after its scope lock: the lock date, else null
-export const pastScopeLock=(releases:any[],k:string|null|undefined,end:string|null|undefined)=>{const L=scopeLockOf(releases,k);return L&&end&&end>L?L:null}
 const isoLocal=(d:Date)=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`
 const addDays=(iso:string,n:number)=>{const d=new Date(iso+'T12:00:00');d.setDate(d.getDate()+n);return isoLocal(d)}
 export const defaultScopeLock=(releaseDate:string)=>addDays(releaseDate,-SCOPE_LOCK_DAYS)
@@ -350,7 +349,7 @@ export function QuarterPlanner({items,setItems,projects,setProjects,epics=[],set
   // Roadmap dates the planner gives work with no initiative of its own: from its quarter's
   // start to its release (or to the end of the quarter while it has none). Dates set by hand,
   // and the dates of initiative work, are kept.
-  const datesFor=(qi:any,release:string|null)=>({start_date:qi.qStart,end_date:release?(scopeLockOf(releases,release)||releaseOf(releases,release)?.release_date||lastDay(release)):qi.qEnd})
+  const datesFor=(qi:any,release:string|null)=>({start_date:qi.qStart,end_date:release?(releaseOf(releases,release)?.release_date||lastDay(release)):qi.qEnd})
   const plannerDated=(x:any,qi:any)=>!x.start_date||(qi&&(x.start_date===qi.qStart||x.start_date===`${qi.months[2]}-01`))||(x.release_month&&x.start_date===`${x.release_month}-01`)
 
   async function updItem(id:any,fields:any){
@@ -982,7 +981,8 @@ export function ReleaseCalendar({releases,projects,epics=[],items,team='All',onO
       }
       g.stories.filter((i:any)=>!isReleaseReady(i)).forEach((i:any)=>open.push({kind:'item',x:i}))
     }
-    const flagged=!live?[]:locked?open:open.filter(o=>o.x.end_date&&o.x.end_date>lock!)
+    // Only from the lock until the release: work planned to the release date is fine before it
+    const flagged=live&&locked?open:[]
     return{lock,live,locked,flagged,ids:new Set(flagged.map(o=>o.x.id)),daysLeft:lock?daysBetween(today,lock):0}
   }
   async function moveFlagged(k:string,flagged:{kind:'item'|'epic',x:any}[],locked:boolean){

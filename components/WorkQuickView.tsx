@@ -55,7 +55,7 @@ export default function WorkQuickView(p: Props) {
   }
   async function setRelease(v: string | null) {
     if (kind === 'epic') { await setEpicRelease(x, v, { items, setItems, setEpics, releases }); return }
-    await save({ release_month: v, ...releaseEndFields(releases, x, v) }) // due by the release's scope lock
+    await save({ release_month: v, ...releaseEndFields(releases, x, v) }) // done when the release goes out: its end is the release date
   }
 
   const project = kind === 'epic' ? projects.find((pr: any) => pr.id === x.project_id) : projects.find((pr: any) => pr.name === x.parent_project)
@@ -135,7 +135,7 @@ export default function WorkQuickView(p: Props) {
           <input type="date" value={x.start_date || ''} onChange={e => save({ start_date: e.target.value || null })} title="Start date" style={DATE} />
           <span style={{ color: '#7A8FA6', fontSize: 10 }}>→</span>
           <input type="date" value={x.end_date || ''} onChange={e => { const v = e.target.value || null; if (v && x.start_date && v < x.start_date) { alert('The end is before the start.'); return } save({ end_date: v }) }} title="End date" style={DATE} />
-          <span title="Release it ships in (its end date follows the release's scope lock)" style={{ fontSize: 11 }}>📦</span>
+          <span title="Release it ships in (its end date follows the release date)" style={{ fontSize: 11 }}>📦</span>
           <ReleaseSelect value={x.release_month} releases={releases} onChange={(v: any) => setRelease(v || null)} style={{ ...SEL, maxWidth: 170 }} />
           <span title="Quarter it's worked in" style={{ fontSize: 10, color: '#7A8FA6' }}>Qtr</span>
           <QuarterSelect value={x.plan_quarter} onChange={(v: any) => save({ plan_quarter: v || null })} style={{ ...SEL, maxWidth: 110 }} />

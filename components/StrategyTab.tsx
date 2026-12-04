@@ -7,7 +7,7 @@ import { StrategyReport } from './StrategyReport'
 import { WT_LABEL, WT_COLOR, WORK_TYPE_KEYS, workTypeOfProject, capacityShare, CLOSED_STATUSES, isBug, isClosed } from './WorkTypes'
 import { exportStrategiesPptx } from './StrategyPptx'
 import { useKeyDates, KeyDateLines, KeyDateFlags, KeyDateForm, fmtKeyDate } from './KeyDates'
-import { LOCK_CLR, pastScopeLock, fmtMonthKey } from './Releases'
+import { LOCK_CLR, fmtMonthKey } from './Releases'
 import { StrategyBudgetPanel, StaffingSection, computeAllocation, slotted, overlapsFor, SLOTS, SHARED_TEAM } from './StrategyBudget'
 
 // ── Strategy roadmap ─────────────────────────────────────────────────────────
@@ -589,17 +589,6 @@ export default function StrategyTab({releases=[],projects:mainProjects,setProjec
     if(p.ongoing||!p.end_date)issues.push({kind:'keydate',id:p.id,text:`${p.name} drives toward ${k.name} (${fmtKeyDate(k.date)}) but has no end date.`})
     else if(p.end_date>k.date)issues.push({kind:'keydate',id:p.id,text:`${p.name} finishes ${fmtDate(p.end_date)}, after ${k.name} (${fmtKeyDate(k.date)}).`})
   }
-  // Scope lock: work tagged to a release that's planned to end after the release's scope lock
-  const lockOfItem=(i:any)=>i.release_month||(i.epic_id?(epics as any[]).find(e=>e.id===i.epic_id)?.release_month:null)
-  if(view.showLock)for(const p of shown.values()){
-    if(isClosed(p))continue
-    const L=!p.ongoing&&pastScopeLock(releases,p.release_month,p.end_date)
-    if(L)issues.push({kind:'lock',id:p.id,text:`${p.name} ends ${fmtDate(p.end_date)}, after the ${fmtMonthKey(p.release_month)} release's scope lock (${fmtDate(L)}).`})
-    for(const e of projectEpics(p)){
-      const b=epicBase(e),EL=b&&pastScopeLock(releases,e.release_month,b.e)
-      if(EL)issues.push({kind:'lock',id:'epic:'+e.id,text:`Epic ${e.name} (${p.name}) ends ${fmtDate(b!.e)}, after the ${fmtMonthKey(e.release_month)} release's scope lock (${fmtDate(EL)}).`})
-    }
-  }
   for(const p of shown.values()){
     if(p.ongoing||!p.end_date)continue
     if(freeze.includes(parts(p.end_date).m))issues.push({kind:'freeze',id:p.id,text:`${p.name} goes live ${fmtMonth(p.end_date)}, inside the code freeze.`})
@@ -840,17 +829,6 @@ export default function StrategyTab({releases=[],projects:mainProjects,setProjec
   const todayX=today>=winStart&&today<=winEnd?posStart(today):null
   const kdX=(iso:string)=>iso>=winStart&&iso<=winEnd?posStart(iso):null
   const LockLines=()=><>{lockRels.map((rl:any)=>{const x=kdX(rl.scope_lock_date);return x==null?null:<div key={rl.month} style={{position:'absolute',left:x,top:0,bottom:0,borderLeft:`2px dashed ${LOCK_CLR}`,opacity:0.55,pointerEvents:'none'}}/>})}</>
-  // A bar planned past its release's scope lock: a red dashed run from the lock to its end, and a 🔒 at the lock
-  const pastLockMark=(k:string|null|undefined,end:string|null|undefined,x1:number,top:number,name:string)=>{
-    if(!view.showLock)return null
-    const L=pastScopeLock(releases,k,end),lx=L?kdX(L):null
-    if(!L||lx==null||x1<=lx)return null
-    return(<>
-      <div style={{position:'absolute',left:lx,width:x1-lx,top,borderTop:'2px dashed #E74C3C',pointerEvents:'none',zIndex:2}}/>
-      <span title={`${name} ends ${fmtDate(end!)}, after the ${fmtMonthKey(k!)} release's scope lock (${fmtDate(L)}). Get it Ready to Release by then, or move it to the next release.`}
-        style={{position:'absolute',left:lx,top:top-6,transform:'translateX(-50%)',fontSize:8.5,lineHeight:'12px',padding:'0 3px',borderRadius:6,background:'#E74C3C',color:'#fff',fontWeight:800,zIndex:2}}>🔒</span>
-    </>)
-  }
   const selKd=typeof selId==='string'&&selId.startsWith('kd:')?kdApi.keyDates.find(k=>'kd:'+k.id===selId)||null:null
   const sidePinned=!!sel||!!selEpic||selId==='__new'||selId==='__kdnew'||!!selKd // something is open in the side panel
 
@@ -905,7 +883,7 @@ export default function StrategyTab({releases=[],projects:mainProjects,setProjec
             <option value="quarter">Snap to quarters</option>
             <option value="month">Snap to months</option>
           </select>
-          <label title="Show each release's scope lock: the line, red flags on work planned to end after it, and To check entries. Bar ends snap to it when on." style={{display:'flex',alignItems:'center',gap:5,fontSize:11,color:'#7A8FA6',cursor:'pointer',whiteSpace:'nowrap' as const}}>
+          <label title="Show each release's scope lock as a line; bar ends snap to it when on" style={{display:'flex',alignItems:'center',gap:5,fontSize:11,color:'#7A8FA6',cursor:'pointer',whiteSpace:'nowrap' as const}}>
             <input type="checkbox" checked={view.showLock} onChange={e=>setPref('showLock',e.target.checked)} style={{accentColor:LOCK_CLR}}/>🔒 Scope lock
           </label>
           <label title="Show each initiative's epics under it" style={{display:'flex',alignItems:'center',gap:5,fontSize:11,color:'#7A8FA6',cursor:'pointer',whiteSpace:'nowrap' as const}}>
@@ -1155,7 +1133,6 @@ export default function StrategyTab({releases=[],projects:mainProjects,setProjec
                             {!drag&&<DepHandle k={depKey('epic',ep.id)} size={8}/>}
                           </div>
                         )}
-                        {ex&&!done&&pastLockMark(ep.release_month,ex.e,ex.x1,17,ep.name)}
                       </div>
                     </div>
                   )
@@ -1175,7 +1152,6 @@ export default function StrategyTab({releases=[],projects:mainProjects,setProjec
                         {ix&&(ix.rel
                           ?<div data-dep-key={depKey('item',it.id)} title={tip} style={{position:'absolute',left:ix.x0,width:Math.max(6,ix.x1-ix.x0),top:6,height:6,boxSizing:'border-box' as const,borderRadius:3,border:`1px dashed ${c}`,background:'transparent'}}/>
                           :<div data-dep-key={depKey('item',it.id)} title={tip} style={{position:'absolute',left:ix.x0,width:Math.max(6,ix.x1-ix.x0),top:6,height:6,borderRadius:3,background:c,opacity:0.75}}/>)}
-                        {ix&&!ix.rel&&!isClosed(it)&&pastLockMark(lockOfItem(it),ix.e,ix.x1,14,it.name)}
                       </div>
                     </div>
                   )
@@ -1208,7 +1184,6 @@ export default function StrategyTab({releases=[],projects:mainProjects,setProjec
                           {!drag&&<DepHandle k={depKey('project',p.id)}/>}
                         </div>
                       )}
-                      {ex&&!ex.open&&!done&&pastLockMark(p.release_month,ex.e,ex.x1,r.h-4,p.name)}
                       {ex&&linksOf(p.id).map(l=>{
                         // Dashed connector from the bar's end to the key date it drives toward; red when it ends after it
                         const k=kdById.get(l.key_date_id)!,kx=kdX(k.date)
@@ -1250,7 +1225,6 @@ export default function StrategyTab({releases=[],projects:mainProjects,setProjec
             <Legend swatch={{borderTop:`2px solid ${GROUP}`,borderLeft:`2px solid ${GROUP}`,borderRight:`2px solid ${GROUP}`,height:6}} label="Group: runs at the same time"/>
             <Legend swatch={{background:'rgba(255,255,255,0.12)'}} label={`Code freeze (${freeze.map(m=>MONTHS[m-1]).join(', ')||'none'})`}/>
             {view.showLock&&<Legend swatch={{width:0,height:12,borderLeft:`2px dashed ${LOCK_CLR}`,borderRadius:0}} label="Release scope lock (bar ends snap to it)"/>}
-            {view.showLock&&<Legend swatch={{height:0,borderTop:'2px dashed #E74C3C',borderRadius:0}} label="🔒 Ends after its release's scope lock"/>}
             <Legend swatch={{width:3,height:12,background:'#B07CE0',borderRadius:0,boxShadow:'0 0 4px #B07CE0'}} label="Key date"/>
             <Legend swatch={{height:0,borderTop:'2px dashed #B07CE0',borderRadius:0}} label="Drives toward a key date (red: finishes after it)"/>
             <span>Drag the dot at a bar&apos;s end onto another bar to add a dependency, and click a line to remove it.</span>
@@ -1559,7 +1533,7 @@ function SettingsPanel({keyDates=[],kdLinkCount,strategy,tracks,projects,teams,i
           <div style={{...H,color:'#E74C3C'}}>TO CHECK ({issues.length})</div>
           {issues.map((i:any,ix:number)=>(
             <div key={ix} onClick={()=>i.id&&setSelId(i.id)} style={{fontSize:11,color:'#E8A79E',cursor:i.id?'pointer':'default',lineHeight:1.4}}>
-              {i.kind==='dep'?'⛓':i.kind==='freeze'?'❄':i.kind==='staff'?'🧑':i.kind==='keydate'?'◆':i.kind==='lock'?'🔒':'👥'} {i.text}
+              {i.kind==='dep'?'⛓':i.kind==='freeze'?'❄':i.kind==='staff'?'🧑':i.kind==='keydate'?'◆':'👥'} {i.text}
             </div>
           ))}
         </div>

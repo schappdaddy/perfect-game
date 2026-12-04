@@ -63,7 +63,7 @@ export async function setEpicProject(epic:any,projectId:string|null,{projects,it
 export async function setEpicRelease(epic:any,month:string|null,{items,setItems,setEpics,releases=[]}:any){
   if((epic.release_month||null)===month)return
   const sts=(items as any[]).filter((i:any)=>i.epic_id===epic.id&&!ITEM_TERMINAL.includes(i.status)&&(!i.release_month||i.release_month===epic.release_month))
-  // Due by the new release's scope lock (see releaseEndFields)
+  // Done when the new release goes out: its end moves to the release date (see releaseEndFields)
   const ef={release_month:month,...releaseEndFields(releases,epic,month)}
   setEpics((prev:any[])=>prev.map((e:any)=>e.id===epic.id?{...e,...ef}:e))
   const{error}=await supabase.from('epics').update(ef).eq('id',epic.id)
