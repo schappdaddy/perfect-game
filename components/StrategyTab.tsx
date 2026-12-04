@@ -203,6 +203,7 @@ export default function StrategyTab({releases=[],projects:mainProjects,setProjec
       if(r.item_type==='project'&&r.planning_state&&r.planning_state!==mainState(main))diff.push(r.planning_state==='planned'?'planned':'proposed')
       // A strategy's team: null follows the main roadmap, '' means no team in this strategy
       if(r.item_type==='project'&&(r.team?r.team!==main.team:r.team===''&&!!main.team))diff.push('team')
+      if(r.item_type==='project'&&(r.group_name||null)!==(main.group_name||null))diff.push('group')
       if(r.item_type==='project'&&r.roster_custom){
         const sig=(x:any)=>`${x.person_id||''}|${x.role_id||''}|${Number(x.headcount)}|${Number(x.allocation_pct)}`
         const mine=(strategyRoles as any[]).filter(x=>x.strategy_id===strategy?.id&&x.project_id===r.item_id).map(sig).sort().join(',')
@@ -230,6 +231,7 @@ export default function StrategyTab({releases=[],projects:mainProjects,setProjec
       if(!(c.main.ongoing&&!c.row.end_date))fields.end_date=c.row.end_date||null
       if(c.row.item_type==='project'&&c.row.planning_state)fields.planning_state=c.row.planning_state
       if(c.row.item_type==='project'&&c.row.team!=null)fields.team=c.row.team||null
+      if(c.row.item_type==='project'&&c.diff.includes('group'))fields.group_name=c.row.group_name||null
       if(c.diff.includes('people')){
         const pid=c.row.item_id
         const{error:de}=await supabase.from('project_roles').delete().eq('project_id',pid)
@@ -296,7 +298,7 @@ export default function StrategyTab({releases=[],projects:mainProjects,setProjec
     const ch=changesVsMain()
     // Initiatives: main dates, state and team; their own people again
     const projRows=sRows.filter(r=>r.item_type==='project').map(r=>{const p=(mainProjects as any[]).find(x=>x.id===r.item_id)
-      return p?{strategy_id:strategy.id,item_type:'project',item_id:r.item_id,track_id:r.track_id??null,group_name:r.group_name??null,
+      return p?{strategy_id:strategy.id,item_type:'project',item_id:r.item_id,track_id:r.track_id??null,group_name:p.group_name??null,
         start_date:p.start_date||null,end_date:p.ongoing?null:(p.end_date||null),planning_state:mainState(p),team:null,roster_custom:false}:null}).filter(Boolean) as any[]
     if(projRows.length){
       const{data,error}=await supabase.from('strategy_items').upsert(projRows,{onConflict:'strategy_id,item_type,item_id'}).select()
@@ -934,7 +936,7 @@ export default function StrategyTab({releases=[],projects:mainProjects,setProjec
                   <span style={{fontSize:16,fontWeight:800,color:'#F4F6F8',flex:1}}>⟳ Sync “{strategy.name}” from the main roadmap</span>
                   <button onClick={()=>setSyncOpen(false)} style={{background:'none',border:'none',color:'#7A8FA6',fontSize:18,cursor:'pointer'}}>×</button>
                 </div>
-                <div style={{fontSize:11.5,color:'#7A8FA6',marginBottom:12,lineHeight:1.5}}>Brings the main roadmap&apos;s changes into this strategy so you can keep planning from them. <b style={{color:'#C8D4E0'}}>Comes from the main roadmap:</b> dates, planning state, team, people and dependencies. <b style={{color:'#C8D4E0'}}>Stays:</b> tracks and goals, which initiatives sit on which track, groups and key-date links. Initiatives new on the main roadmap are already here, off a track.</div>
+                <div style={{fontSize:11.5,color:'#7A8FA6',marginBottom:12,lineHeight:1.5}}>Brings the main roadmap&apos;s changes into this strategy so you can keep planning from them. <b style={{color:'#C8D4E0'}}>Comes from the main roadmap:</b> dates, planning state, team, groups, people and dependencies. <b style={{color:'#C8D4E0'}}>Stays:</b> tracks and goals, which initiatives sit on which track, and key-date links. Initiatives new on the main roadmap are already here, off a track.</div>
                 {none&&<div style={{fontSize:12.5,color:'#27AE60',padding:'10px 0'}}>✓ This strategy already matches the main roadmap.</div>}
                 {projs.length>0&&<div style={{fontSize:10.5,fontWeight:800,letterSpacing:0.8,color:'#C8973A',margin:'4px 0 6px'}}>INITIATIVES ({projs.length})</div>}
                 {projs.map((c:any)=>(
@@ -942,7 +944,7 @@ export default function StrategyTab({releases=[],projects:mainProjects,setProjec
                     <span style={{color:'#F4F6F8',fontWeight:700,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap' as const}}>{c.main.name}</span>
                     <span style={{color:'#7A8FA6',textAlign:'right' as const}}>
                       {c.diff.includes('dates')&&<span><span style={{textDecoration:'line-through'}}>{span(c.row.start_date,c.row.end_date)}</span> → <span style={{color:'#5DADE2'}}>{span(c.main.start_date,c.main.ongoing?null:c.main.end_date)}</span></span>}
-                      {c.diff.filter((d:string)=>d!=='dates').map((d:string)=><span key={d} style={{marginLeft:8}}>{d==='team'?`team → ${c.main.team||'none'}`:d==='people'?'people → main roster':`state → ${mainState(c.main)}`}</span>)}
+                      {c.diff.filter((d:string)=>d!=='dates').map((d:string)=><span key={d} style={{marginLeft:8}}>{d==='group'?`group → ${c.main.group_name||'none'}`:d==='team'?`team → ${c.main.team||'none'}`:d==='people'?'people → main roster':`state → ${mainState(c.main)}`}</span>)}
                     </span>
                   </div>))}
                 {eps.length>0&&<div style={{fontSize:11.5,color:'#C8D4E0',marginTop:10}}>◆ {eps.length} epic{eps.length!==1?'s':''} go back to the main roadmap&apos;s dates: {eps.slice(0,6).map((c:any)=>c.main.name).join(', ')}{eps.length>6?` and ${eps.length-6} more`:''}.</div>}
