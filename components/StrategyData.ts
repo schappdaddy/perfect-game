@@ -119,5 +119,19 @@ export function reportData({entries,personMonth,people,roles,teams,fys,quarters}
     })
     return{team,heads:ppl.length,cells}
   }).filter((t:any)=>t.heads)
-  return{costed,fyOf,sumFy,sumAll,vendorRows,byTeam,slotNames,peopleText,staff,teamCap}
+  // Contractors: each one's cost by FY on this strategy's initiatives (assigned days x 8h x rate,
+  // as the budget is costed), grouped by vendor
+  const fyOfKey=(k:string)=>{const[y,m]=k.split('-').map(Number);return m>=4?y+1:y}
+  const contractorList=people.filter((p:any)=>p.type==='contractor'&&p.active!==false&&(!p.termination_date||p.termination_date>=winStart)).map((person:any)=>{
+    const pm=personMonth.get(person.id),rate=rateFor({person_id:person.id},people,roles)
+    const byFy:Record<number,number>={},projects=new Set<string>()
+    if(pm)for(const[k,cell]of pm)for(const[pid,days]of cell.share){const fy=fyOfKey(k);if(!fys.includes(fy))continue;byFy[fy]=(byFy[fy]||0)+(days as number)*8*rate;projects.add(pid)}
+    return{person,role:roleName(person.role_id,roles),vendor:person.vendor||'No vendor',rate,byFy,total:fys.reduce((s:number,fy:number)=>s+(byFy[fy]||0),0),
+      projects:[...projects].map(id=>projOf(id)?.name||'Another initiative')}
+  })
+  const contractorVendors=[...new Set(contractorList.map((c:any)=>c.vendor))].map(v=>{const list=contractorList.filter((c:any)=>c.vendor===v).sort((a:any,b:any)=>b.total-a.total||a.person.name.localeCompare(b.person.name))
+    return{vendor:v,list,total:list.reduce((s:number,c:any)=>s+c.total,0)}}).sort((a:any,b:any)=>b.total-a.total||String(a.vendor).localeCompare(String(b.vendor)))
+  // Contractors on an initiative's roster
+  const contractorsOn=(x:any)=>[...new Set((x.roster||[]).map((r:any)=>people.find((p:any)=>p.id===r.person_id)).filter((p:any)=>p&&p.type==='contractor').map((p:any)=>`${p.name}${p.vendor?` (${p.vendor})`:''}`))] as string[]
+  return{costed,fyOf,sumFy,sumAll,vendorRows,byTeam,slotNames,peopleText,staff,teamCap,contractorVendors,contractorsOn}
 }
