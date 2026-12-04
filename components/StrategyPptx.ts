@@ -32,12 +32,12 @@ const fitBlockFs=(text:string,w:number,h:number,base:number,min=7)=>{
 }
 const listJoin=(a:string[])=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a[a.length-1]
 
-export async function exportStrategiesPptx({strategies,projects,strategyItems,tracks,goals,deps,strategyRoles=[],projectRoles=[],people=[],roles=[],teams=[],keyDates=[],keyDateLinks=[],fileName}:any){
+export async function exportStrategiesPptx({strategies,projects,strategyItems,tracks,goals,deps,strategyRoles=[],projectRoles=[],people=[],roles=[],teams=[],keyDates=[],keyDateLinks=[],intakeStages=[],releases=[],fileName}:any){
   const PptxGenJS=(await import('pptxgenjs')).default
   const pptx=new PptxGenJS()
   pptx.layout='LAYOUT_WIDE' // 13.33 × 7.5 in
   for(const s of strategies){
-    const ctx={projects,strategyItems,tracks,goals,deps,teams,keyDates,keyDateLinks,projectRoles,strategyRoles,people,roles}
+    const ctx={projects,strategyItems,tracks,goals,deps,teams,keyDates,keyDateLinks,projectRoles,strategyRoles,people,roles,intakeStages,releases}
     drawSlide(pptx,s,ctx,'tracks')
     drawSlide(pptx,s,ctx,'teams')
     drawSlide(pptx,s,ctx,'people')
@@ -49,8 +49,8 @@ export async function exportStrategiesPptx({strategies,projects,strategyItems,tr
 // A strategy's slides added to a deck being built elsewhere (the full-plan export)
 // useMain (the full-plan deck, printed from the main area): dates, planning state, team,
 // dependencies and staffing from the main roadmap; only tracks and groups from the strategy
-export function addStrategySlides(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,deps,strategyRoles=[],projectRoles=[],people=[],roles=[],teams=[],keyDates=[],keyDateLinks=[],useMain=false}:any,{roadmap=true,budget=true,byTeam=true}:{roadmap?:boolean,budget?:boolean,byTeam?:boolean}={}){
-  const ctx={projects,strategyItems,tracks,goals,deps,teams,keyDates,keyDateLinks,useMain,projectRoles,strategyRoles,people,roles}
+export function addStrategySlides(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,deps,strategyRoles=[],projectRoles=[],people=[],roles=[],teams=[],keyDates=[],keyDateLinks=[],useMain=false,intakeStages=[],releases=[]}:any,{roadmap=true,budget=true,byTeam=true}:{roadmap?:boolean,budget?:boolean,byTeam?:boolean}={}){
+  const ctx={projects,strategyItems,tracks,goals,deps,teams,keyDates,keyDateLinks,useMain,projectRoles,strategyRoles,people,roles,intakeStages,releases}
   // byTeam: also the roadmap with teams as the tracks (left out for one team's own roadmap)
   // …and the team view with everyone assigned listed at the end of each row
   if(roadmap){drawSlide(pptx,strategy,ctx,'tracks');if(byTeam)drawSlide(pptx,strategy,ctx,'teams');drawSlide(pptx,strategy,ctx,'people')}
@@ -59,7 +59,7 @@ export function addStrategySlides(pptx:any,strategy:any,{projects,strategyItems,
 
 // mode: 'tracks' (by track), 'teams' (by team), or 'people' (by team, with everyone assigned to
 // each initiative in a column at the end of the timeline)
-function drawSlide(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,deps,teams=[],keyDates=[],keyDateLinks=[],useMain=false,projectRoles=[],strategyRoles=[],people=[],roles=[]}:any,mode:'tracks'|'teams'|'people'){
+function drawSlide(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,deps,teams=[],keyDates=[],keyDateLinks=[],useMain=false,projectRoles=[],strategyRoles=[],people=[],roles=[],intakeStages=[],releases=[]}:any,mode:'tracks'|'teams'|'people'){
   const sRows=(strategyItems as any[]).filter(r=>r.strategy_id===strategy.id&&r.item_type==='project')
   const live=(projects as any[]).filter(p=>(p.space||'work')==='work').map(p=>{
     const r=sRows.find(x=>x.item_id===p.id)
@@ -82,7 +82,8 @@ function drawSlide(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,de
   const winEnd=`${strategy.end_fy}-03-31`
 
   // Geometry (inches)
-  const LX=0.75,LW=3.3,TX=4.15,PW=0,TW=8.8 // (people mode writes the names after each bar)
+  // LW: names; SX/SW: the status column (release, intake stage, PRD and Design); then the timeline
+  const LX=0.75,LW=2.65,SX=3.45,SW=1.5,TX=5.0,PW=0,TW=7.95 // (people mode writes the names after each bar)
   const xAt=(abs:number)=>TX+(abs-startAbs)/nMonths*TW
   const xStart=(iso:string)=>{const{y,m,d}=parts(iso);return xAt(Math.max(startAbs,y*12+m-1+(d-1)/daysIn(y,m)))}
   const xEnd=(iso:string)=>{const{y,m,d}=parts(iso);return xAt(Math.min(endAbs+1,y*12+m-1+d/daysIn(y,m)))}
@@ -225,6 +226,8 @@ function drawSlide(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,de
       if(a%3!==0||a%12===3)continue // quarters start Jan, Apr, Jul, Oct; FY starts (Apr) have their own line
       slide.addShape(pptx.ShapeType.line,{x:xAt(a),y:BODY_TOP,w:0,h:bodyBottom-BODY_TOP,line:{color:'DCE1E7',width:0.5}})
     }
+    // Status column heading
+    slide.addText('Release · Intake · P D',{x:SX,y:HY+0.35,w:SW,h:0.24,fontSize:8,bold:true,color:'4A5568',valign:'middle',margin:0})
     // Key dates: a tag in the strip under the quarters, and a line down the body
     const KY=HY+0.62
     for(const g of kdTags){
@@ -273,6 +276,34 @@ function drawSlide(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,de
       const p=r.p
       if(r.inGroup)slide.addShape(pptx.ShapeType.line,{x:LX+0.02,y,w:0,h:rowH,line:{color:GROUP,width:2.5}})
       slide.addText(clip(label(p),labelW(r),labelFs),{x:LX+(r.inGroup?0.16:0),y,w:LW-(r.inGroup?0.16:0),h:rowH,color:INK,fontSize:labelFs,valign:'middle',margin:[0,4,0,4]})
+      // Status: the go-live release, the intake stage, and the PRD and Design approvals
+      {
+        const ch=Math.min(0.2,rowH*0.7),cy=y+(rowH-ch)/2,cf=Math.max(5.5,Math.min(7.5,ch*40))
+        let cx=SX
+        const rel=p.release_month?(releases as any[]).find((x:any)=>x.month===p.release_month):null
+        if(p.release_month){
+          const [ry,rm]=p.release_month.split('-').map(Number),t=`${MONTHS[rm-1]} ${String(ry).slice(-2)}`
+          slide.addText(t,{x:cx,y:cy,w:0.44,h:ch,shape:pptx.ShapeType.roundRect,rectRadius:0.08,fill:{color:'FFFFFF'},line:{color:'5DADE2',width:0.75},color:'2E86AB',bold:true,fontSize:cf,align:'center',valign:'middle',margin:0})
+          if(rel?.no_release)slide.addText('!',{x:cx+0.4,y:cy-0.04,w:0.08,h:0.1,fontSize:6,bold:true,color:BAD,margin:0})
+        }else slide.addText('—',{x:cx,y:cy,w:0.44,h:ch,color:'B8BEC6',fontSize:cf,align:'center',valign:'middle',margin:0})
+        cx+=0.48
+        const st=(intakeStages as any[]).find((x:any)=>x.id===p.intake_stage_id)
+        if(st){
+          const c=hex(st.color,'5B6B7E'),nm=String(st.name)
+          slide.addText(nm.length>11?nm.slice(0,10)+'…':nm,{x:cx,y:cy,w:0.62,h:ch,shape:pptx.ShapeType.roundRect,rectRadius:0.08,fill:{color:c,transparency:78},line:{color:c,width:0.75},color:c,bold:true,fontSize:cf,align:'center',valign:'middle',margin:0})
+        }else slide.addText('Intake —',{x:cx,y:cy,w:0.62,h:ch,shape:pptx.ShapeType.roundRect,rectRadius:0.08,fill:{color:'FFFFFF'},line:{color:'B8BEC6',width:0.5,dashType:'dash'},color:'9AA5B1',fontSize:cf,align:'center',valign:'middle',margin:0})
+        cx+=0.66
+        // P and D dots: green tick approved, dashed not needed, amber draft or in review, grey not started
+        for(const[k,l]of [['prd_status','P'],['design_status','D']] as const){
+          const v=p[k]||'',d=Math.min(ch,0.17)
+          const o:any=v==='approved'?{fill:{color:'27AE60'},line:{color:'27AE60',width:0.75},color:'FFFFFF'}
+            :v==='na'?{fill:{color:'FFFFFF'},line:{color:'9AA5B1',width:0.75,dashType:'dash'},color:'9AA5B1'}
+            :v==='draft'||v==='review'?{fill:{color:'FBEFD5'},line:{color:'E8B95A',width:0.75},color:'B9770E'}
+            :{fill:{color:'FFFFFF'},line:{color:'B8BEC6',width:0.75},color:'9AA5B1'}
+          slide.addText(v==='approved'?'✓':l,{x:cx,y:y+(rowH-d)/2,w:d,h:d,shape:pptx.ShapeType.ellipse,...o,bold:true,fontSize:Math.max(5.5,d*36),align:'center',valign:'middle',margin:0})
+          cx+=d+0.04
+        }
+      }
       const x0=xStart(p.start_date),x1=p.ongoing||!p.end_date?xAt(endAbs+1):xEnd(p.end_date)
       if(x1<=x0)return
       const proposed=p.planning_state==='proposed'
@@ -338,7 +369,7 @@ function drawSlide(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,de
     const noteText=[pi===0?strategy.description:'',arrows.length&&pi===pages.length-1?`Arrows: ${arrows.join('; ')}.`:'',
       across.length?`Across slides: ${across.map(d=>`${name(d.blocker_id)} → ${name(d.blocked_id)}`).join('; ')}.`:'',lateText.length?`Red outline: ${lateText.join('; ')}.`:'',
       pi===pages.length-1&&shownKds.length?`Key dates: ${shownKds.map(k=>{const by=kdDrivers(k.id);return `${k.name}, ${MONTHS[parts(k.date).m-1]} ${parts(k.date).d} ${parts(k.date).y}${by.length?` (driven by ${listJoin(by)})`:''}`}).join('; ')}. Red diamond: finishes after its key date.`:'',
-      'FY runs Apr to Mar.'].filter(Boolean).join(' ')
+      'Status column: go-live release · intake stage · PRD (P) and Design (D): green tick approved, amber in progress, dashed not needed, grey not started.','FY runs Apr to Mar.'].filter(Boolean).join(' ')
     const NY=Math.min(7.04,bodyBottom+0.06)
     const nh=Math.max(0.3,7.45-NY)
     slide.addText(noteText,{x:LX,y:NY,w:12.2,h:nh,fontSize:fitBlockFs(noteText,12.2,nh,10),color:'4A5568',valign:'top',margin:0})
