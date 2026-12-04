@@ -439,6 +439,9 @@ export async function exportFullPlanPptx({strategy,strategyCtx,plan,sections,fil
   // Printed from the main area: the roadmap slides use the main roadmap's dates, planning state,
   // dependencies and staffing; only tracks and groups come from the promoted strategy
   strategyCtx={...strategyCtx,useMain:true}
+  // …and it's the main roadmap, so its slides are titled as such, not with the strategy's name
+  const MAIN_NAME='Retail Technology Roadmap'
+  if(strategy)strategy={...strategy,name:MAIN_NAME}
   const PptxGenJS=(await import('pptxgenjs')).default
   const pptx=new PptxGenJS()
   pptx.layout='LAYOUT_WIDE'
@@ -460,7 +463,7 @@ export async function exportFullPlanPptx({strategy,strategyCtx,plan,sections,fil
     ?[strategy&&(sections.roadmap||sections.budget)?`All teams: ${[sections.roadmap?'roadmap':'',sections.budget?'budget':''].filter(Boolean).join(' and ')}`:'',
       `Then each team (${want.join(', ')}): ${[sections.roadmap&&strategy?'roadmap':'',...parts.filter(x=>x!=='Strategy').map(x=>x.toLowerCase())].filter(Boolean).join(', ')}`].filter(Boolean).join('\n')
     :parts.join('  →  ')
-  titleSlide(pptx,m.ALL?'The plan':`${plan.team} plan`,[strategy?`Strategy: ${strategy.name}`:'',`Planning ${range} · ${who} · ${wtl}`,order,`Exported ${stamp}`].filter(Boolean))
+  titleSlide(pptx,m.ALL?'The plan':`${plan.team} plan`,[strategy?MAIN_NAME:'',`Planning ${range} · ${who} · ${wtl}`,order,`Exported ${stamp}`].filter(Boolean))
   let n=0
   if(strategy&&(sections.roadmap||sections.budget)){
     sectionSlide(pptx,++n,m.ALL?'All teams':'Strategy',`${strategy.name}: ${[sections.roadmap?'the roadmap by track and with the teams as tracks':'',sections.budget?'the budget and capacity':''].filter(Boolean).join(', and ')}.${m.ALL?' Then each team\'s own plan.':''}`)
