@@ -429,23 +429,25 @@ function drawBudgetSlides(pptx:any,strategy:any,{projects,strategyItems,tracks,s
 
   // 4 · Budget by initiative, grouped by team (continues over as many slides as needed)
   {
-    const header=[th('Initiative',{align:'left'}),th('Dates',{align:'left'}),th('Dev · QA · PO',{align:'left'}),...fys.map(fy=>th(fyLabel(fy))),th('Total'),th('CapEx'),th('OpEx')]
+    const header=[th('Initiative',{align:'left'}),th('Dates',{align:'left'}),th('People',{align:'left'}),...fys.map(fy=>th(fyLabel(fy))),th('Total'),th('CapEx'),th('OpEx')]
     const body:any[]=[]
     for(const g of r.byTeam){
       body.push({h:0.28,cells:[band(g.team.toUpperCase(),cols+6)]})
       for(const x of g.list){
-        const names=r.slotNames(x).map((n:any)=>n||'—').join(' · ')
+        const names=r.peopleText(x)||'No one assigned yet'
         const tag=(x.state==='proposed'?' (proposed)':'')+(x.workType==='sustain'?' · sustain':x.workType==='saas'?' · SaaS':'')
         const dates=x.s&&x.e?`${fmtMon(x.s)} – ${fmtMon(x.e)}`:'No dates'
         const costedRow=x.cost?.total>0
-        body.push({h:costedRow?0.5:0.28,cells:[td(x.p.name+tag,{align:'left',bold:true}),td(dates,{align:'left',color:MUTED}),td(names,{align:'left',color:MUTED,fontSize:8}),
+        // Rows grow with the people list (about 48 characters a line at this size)
+        const lines=Math.max(1,Math.ceil(names.length/48))
+        body.push({h:Math.max(costedRow?0.5:0.28,0.12+lines*0.15),cells:[td(x.p.name+tag,{align:'left',bold:true}),td(dates,{align:'left',color:MUTED}),td(names,{align:'left',color:MUTED,fontSize:8}),
           ...(costedRow?[...fys.map(fy=>td(fyCellRuns(fyOf(x,fy,'cost'),fyOf(x,fy,'capex'),fyOf(x,fy,'opex')))),td(fmtUSD(sumAll([x])),{bold:true}),td(fmtK(sumAll([x],'capex'))),td(fmtK(sumAll([x],'opex')))]
             :[td(`Not costed: ${x.reason||'no cost'}`,{colspan:cols+3,align:'center',color:'B9770E'})])]})
       }
       body.push({h:0.3,cells:[td(`${g.team} subtotal`,{align:'left',bold:true,color:MUTED,colspan:3}),...fys.map(fy=>td(fmtK(sumFy(g.list,fy)),{bold:true})),td(fmtUSD(sumAll(g.list)),{bold:true}),td(fmtK(sumAll(g.list,'capex')),{bold:true}),td(fmtK(sumAll(g.list,'opex')),{bold:true})]})
     }
-    const fw=(12.2-3.1-1.5-2.1-1.0-0.75-0.75)/cols
-    const colW=[3.1,1.5,2.1,...fys.map(()=>fw),1.0,0.75,0.75]
+    const fw=(12.2-2.8-1.3-2.8-1.0-0.75-0.75)/cols
+    const colW=[2.8,1.3,2.8,...fys.map(()=>fw),1.0,0.75,0.75]
     let page:any[]=[],h=0,n=0
     const flush=()=>{if(!page.length)return;n++;const slide=baseSlide(pptx,strategy,`Budget by initiative${n>1?' (continued)':''}`);table(slide,[header,...page.map(p=>p.cells)],0.75,1.3,colW);page=[];h=0}
     for(const row of body){if(h+row.h>5.4)flush();page.push(row);h+=row.h}

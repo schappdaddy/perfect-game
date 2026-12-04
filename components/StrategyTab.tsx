@@ -8,7 +8,7 @@ import { WT_LABEL, WT_COLOR, WORK_TYPE_KEYS, workTypeOfProject, capacityShare, C
 import { exportStrategiesPptx } from './StrategyPptx'
 import { useKeyDates, KeyDateLines, KeyDateFlags, KeyDateForm, fmtKeyDate } from './KeyDates'
 import { LOCK_CLR, fmtMonthKey } from './Releases'
-import { StrategyBudgetPanel, StaffingSection, computeAllocation, slotted, overlapsFor, SLOTS, SHARED_TEAM } from './StrategyBudget'
+import { StrategyBudgetPanel, StaffingSection, computeAllocation, slotted, overlapsFor, SLOTS, SHARED_TEAM, rosterText } from './StrategyBudget'
 
 // ── Strategy roadmap ─────────────────────────────────────────────────────────
 // A strategy spans whole fiscal years (FY runs Apr–Mar; FY27 = Apr 2026–Mar 2027) and
@@ -631,13 +631,11 @@ export default function StrategyTab({releases=[],projects:mainProjects,setProjec
     }
   })
   for(const x of budgetEntries as any[])if(x.onTrack&&x.missing.length)issues.push({kind:'staff',id:x.p.id,text:`${x.p.name} has no ${x.missing.join(', ')} assigned.`})
+  // Everyone assigned, beside each bar: "Pooyan (Dev), Guddu (QA), Alex (Dev)"
   const staffLabel=new Map<string,string>()
   for(const x of budgetEntries as any[]){
-    const f=slotted(x.roster,people,roles)
-    const short:any={dev:'Dev',qa:'QA',po:'PO'}
-    const parts=SLOTS.map(sl=>{const r=f.get(sl.key);const n=r?.person_id?(people as any[]).find(p=>p.id===r.person_id)?.name:null;return `${short[sl.key]} ${n||(r?'role':'—')}`})
-    const extra=x.roster.length-f.size
-    if(x.roster.length)staffLabel.set(x.p.id,parts.join(' · ')+(extra>0?` +${extra}`:''))
+    const t=rosterText(x.roster,people,roles)
+    if(t)staffLabel.set(x.p.id,t)
   }
   const splitTotal=split.new+split.sustain
   const splitNewPct=splitTotal?Math.round(split.new/splitTotal*100):null

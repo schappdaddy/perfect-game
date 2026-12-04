@@ -44,6 +44,24 @@ export function slotted(rows:any[],people:any[],roles:any[]){
   }
   return out
 }
+// Everyone on a roster, in roster order: "Pooyan (Dev)", and open roles as "QA (open)" (×2 when
+// more than one). A person on two rows is listed once. Common role names are shortened.
+const ROLE_SHORT:Record<string,string>={'Developer':'Dev','Product Owner':'PO','Project Manager':'PM','Program Manager':'Program Mgr','Engineering Manager':'Eng Mgr','QA Manager':'QA Mgr','Business Analyst':'BA'}
+const SHORT_ROLE=(n:string)=>ROLE_SHORT[n]||n
+const SLOT_SHORT:any={dev:'Dev',qa:'QA',po:'PO'}
+export function rosterPeople(rows:any[],people:any[],roles:any[]):{name:string,role:string,open:boolean}[]{
+  const out:{name:string,role:string,open:boolean}[]=[],seen=new Set<string>()
+  for(const r of rows||[]){
+    const p=r.person_id?people.find((x:any)=>x.id===r.person_id):null
+    const rn=roleName(r.role_id||p?.role_id,roles)
+    const role=r.slot&&SLOT_SHORT[r.slot]?SLOT_SHORT[r.slot]:rn?SHORT_ROLE(rn):''
+    if(p){if(seen.has(p.id))continue;seen.add(p.id);out.push({name:p.name,role,open:false})}
+    else if(role){const n=Number(r.headcount)||1;out.push({name:`${role}${n>1?` ×${n}`:''}`,role,open:true})}
+  }
+  return out
+}
+// The roster as one line: "Pooyan (Dev), Guddu (QA), PO (open)"
+export const rosterText=(rows:any[],people:any[],roles:any[])=>rosterPeople(rows,people,roles).map(x=>x.open?`${x.name} (open)`:x.role?`${x.name} (${x.role})`:x.name).join(', ')
 export const rateFor=(row:any,people:any[],roles:any[])=>{
   const person=row.person_id?people.find(p=>p.id===row.person_id):null
   if(person){

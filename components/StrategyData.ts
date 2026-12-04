@@ -3,7 +3,7 @@
 // of projects (strategy_items) and its own roster once edited there, the same allocation
 // (StrategyBudget.computeAllocation) and the same report tables as StrategyReport.
 import { workTypeOfProject, CLOSED_STATUSES } from './WorkTypes'
-import { computeAllocation, slotted, roleName, rateFor, capexShare, SLOTS, SHARED_TEAM } from './StrategyBudget'
+import { computeAllocation, slotted, roleName, rateFor, capexShare, SLOTS, SHARED_TEAM, rosterText } from './StrategyBudget'
 
 const PROJECT_TERMINAL=CLOSED_STATUSES
 const pad=(n:number)=>String(n).padStart(2,'0')
@@ -69,6 +69,8 @@ export function reportData({entries,personMonth,people,roles,teams,fys,quarters}
   const sumAll=(list:any[],key='cost')=>fys.reduce((s:number,fy:number)=>s+sumFy(list,fy,key),0)
   const personName=(id:any)=>people.find((p:any)=>p.id===id)?.name
   const slotNames=(x:any)=>{const f=slotted(x.roster,people,roles);return SLOTS.map(sl=>{const r=f.get(sl.key);return r?(personName(r.person_id)||roleName(r.role_id,roles)||'role'):null})}
+  // Everyone on the initiative: "Pooyan (Dev), Guddu (QA), PO (open)"
+  const peopleText=(x:any)=>rosterText(x.roster,people,roles)
   // Contractor cost by vendor
   const vendors=new Map<string,Record<number,number>>()
   for(const x of costed)for(const[v,byFy]of Object.entries(x.cost.vendors||{})){
@@ -117,5 +119,5 @@ export function reportData({entries,personMonth,people,roles,teams,fys,quarters}
     })
     return{team,heads:ppl.length,cells}
   }).filter((t:any)=>t.heads)
-  return{costed,fyOf,sumFy,sumAll,vendorRows,byTeam,slotNames,staff,teamCap}
+  return{costed,fyOf,sumFy,sumAll,vendorRows,byTeam,slotNames,peopleText,staff,teamCap}
 }
