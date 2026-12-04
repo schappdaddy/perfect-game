@@ -283,23 +283,40 @@ export default function StrategyTab({releases=[],projects:mainProjects,setProjec
     await kdApi.copyLinks(strategy.id,ns.id)
     pickStrategy(ns.id)
   }
-  async function resetToMain(){
+  // ── Sync from the main roadmap: the reverse of promoting. Dates, planning state, team, people
+  // and dependencies come back from the main roadmap; tracks, goals, groups, which initiatives
+  // sit on which track, and key-date links stay. Rows are updated in place (nothing is deleted
+  // first), so a failure part-way leaves the strategy as it was or partly synced, never emptied.
+  const [syncOpen,setSyncOpen]=useState(false)
+  function resetToMain(){setSyncOpen(true)}
+  async function syncFromMain(){
     if(!strategy)return
-    if(!confirm(`Reset "${strategy.name}" to the main roadmap?\n\nDates, planning states, teams, people and dependencies go back to the main roadmap's. Tracks, goals, groups and which initiatives sit on which track stay.`))return
-    await supabase.from('strategy_roles').delete().eq('strategy_id',strategy.id)
+    const ch=changesVsMain()
+    // Initiatives: main dates, state and team; their own people again
+    const projRows=sRows.filter(r=>r.item_type==='project').map(r=>{const p=(mainProjects as any[]).find(x=>x.id===r.item_id)
+      return p?{strategy_id:strategy.id,item_type:'project',item_id:r.item_id,track_id:r.track_id??null,group_name:r.group_name??null,
+        start_date:p.start_date||null,end_date:p.ongoing?null:(p.end_date||null),planning_state:mainState(p),team:null,roster_custom:false}:null}).filter(Boolean) as any[]
+    if(projRows.length){
+      const{data,error}=await supabase.from('strategy_items').upsert(projRows,{onConflict:'strategy_id,item_type,item_id'}).select()
+      if(error){alert('Sync failed: '+error.message);return}
+      if(Array.isArray(data))setStrategyItems((prev:any[])=>prev.map(r=>(data as any[]).find(d=>d.id===r.id)||r))
+    }
+    // Epics: the main roadmap's dates (this strategy's own epic dates go)
+    const{error:e1}=await supabase.from('strategy_items').delete().eq('strategy_id',strategy.id).eq('item_type','epic')
+    if(e1){alert('Sync failed: '+e1.message);return}
+    setStrategyItems((prev:any[])=>prev.filter(r=>!(r.strategy_id===strategy.id&&r.item_type==='epic')))
+    // People: each initiative's own roster from the main roadmap
+    const{error:e2}=await supabase.from('strategy_roles').delete().eq('strategy_id',strategy.id)
+    if(e2){alert('Sync failed: '+e2.message);return}
     setStrategyRoles((prev:any[])=>prev.filter(x=>x.strategy_id!==strategy.id))
-    const keep=sRows.filter(r=>r.item_type==='project'&&r.track_id)
-    const{error}=await supabase.from('strategy_items').delete().eq('strategy_id',strategy.id)
-    if(error){alert('Reset failed: '+error.message);return}
-    const fresh=keep.map(r=>{const p=(mainProjects as any[]).find(x=>x.id===r.item_id);return{strategy_id:strategy.id,item_type:'project',item_id:r.item_id,track_id:r.track_id,
-      start_date:p?.start_date||null,end_date:p?.ongoing?null:(p?.end_date||null),planning_state:mainState(p),group_name:r.group_name||null}})
-    const{data:nr}=fresh.length?await supabase.from('strategy_items').insert(fresh).select():{data:[]}
-    await supabase.from('work_dependencies').delete().eq('strategy_id',strategy.id)
-    const mainDeps=(allDeps as any[]).filter(d=>!d.strategy_id&&d.blocker_type!=='item'&&d.blocked_type!=='item')
-      .map(d=>({strategy_id:strategy.id,blocker_type:d.blocker_type,blocker_id:d.blocker_id,blocked_type:d.blocked_type,blocked_id:d.blocked_id}))
-    const{data:nd}=mainDeps.length?await supabase.from('work_dependencies').insert(mainDeps).select():{data:[]}
-    setStrategyItems((prev:any[])=>[...prev.filter(r=>r.strategy_id!==strategy.id),...(nr||[])])
-    setDeps((prev:any[])=>[...prev.filter(d=>d.strategy_id!==strategy.id),...(nd||[])])
+    // Dependencies: drop the ones only this strategy has, add the main roadmap's it's missing
+    const drop=ch.addDeps.map((d:any)=>d.id)
+    if(drop.length){const{error}=await supabase.from('work_dependencies').delete().in('id',drop);if(error){alert('Sync failed: '+error.message);return}}
+    const add=ch.dropDeps.map((d:any)=>({strategy_id:strategy.id,blocker_type:d.blocker_type,blocker_id:d.blocker_id,blocked_type:d.blocked_type,blocked_id:d.blocked_id}))
+    const{data:nd,error:e3}=add.length?await supabase.from('work_dependencies').insert(add).select():{data:[],error:null}
+    if(e3){alert('Sync failed: '+e3.message);return}
+    setDeps((prev:any[])=>[...prev.filter(d=>!drop.includes(d.id)),...(nd||[])])
+    setSyncOpen(false)
   }
   async function createStrategy(t:any){
     const{data,error}=await supabase.from('strategies').insert({name:t.name,start_fy:t.start_fy,end_fy:t.end_fy,bau_pct:t.bau_pct,freeze_months:t.freeze_months,sort_order:strategies.length}).select().single()
@@ -927,8 +944,43 @@ export default function StrategyTab({releases=[],projects:mainProjects,setProjec
               </div>
             </div>
           </div>}
+          {syncOpen&&(()=>{
+            const ch=changesVsMain(),projs=ch.rows.filter((c:any)=>c.row.item_type==='project'),eps=ch.rows.filter((c:any)=>c.row.item_type==='epic')
+            const span=(a:any,b:any)=>a||b?`${a?fmtDate(a):'—'} → ${b?fmtDate(b):'ongoing'}`:'no dates'
+            const nm=(t:string,id:any)=>t==='project'?(mainProjects as any[]).find((p:any)=>p.id===id)?.name:(mainEpics as any[]).find((e:any)=>e.id===id)?.name
+            const none=!ch.rows.length&&!ch.addDeps.length&&!ch.dropDeps.length
+            return(
+            <div onClick={()=>setSyncOpen(false)} style={{position:'fixed',inset:0,background:'rgba(5,10,18,0.65)',zIndex:3000,display:'flex',alignItems:'center',justifyContent:'center'}}>
+              <div onClick={e=>e.stopPropagation()} style={{width:620,maxWidth:'calc(100vw - 32px)',maxHeight:'85vh',overflowY:'auto',background:'#162436',border:'1px solid #243447',borderRadius:12,padding:'18px 20px',boxShadow:'0 20px 50px rgba(0,0,0,0.5)'}}>
+                <div style={{display:'flex',alignItems:'center',marginBottom:4}}>
+                  <span style={{fontSize:16,fontWeight:800,color:'#F4F6F8',flex:1}}>⟳ Sync “{strategy.name}” from the main roadmap</span>
+                  <button onClick={()=>setSyncOpen(false)} style={{background:'none',border:'none',color:'#7A8FA6',fontSize:18,cursor:'pointer'}}>×</button>
+                </div>
+                <div style={{fontSize:11.5,color:'#7A8FA6',marginBottom:12,lineHeight:1.5}}>Brings the main roadmap&apos;s changes into this strategy so you can keep planning from them. <b style={{color:'#C8D4E0'}}>Comes from the main roadmap:</b> dates, planning state, team, people and dependencies. <b style={{color:'#C8D4E0'}}>Stays:</b> tracks and goals, which initiatives sit on which track, groups and key-date links. Initiatives new on the main roadmap are already here, off a track.</div>
+                {none&&<div style={{fontSize:12.5,color:'#27AE60',padding:'10px 0'}}>✓ This strategy already matches the main roadmap.</div>}
+                {projs.length>0&&<div style={{fontSize:10.5,fontWeight:800,letterSpacing:0.8,color:'#C8973A',margin:'4px 0 6px'}}>INITIATIVES ({projs.length})</div>}
+                {projs.map((c:any)=>(
+                  <div key={c.row.id} style={{display:'grid',gridTemplateColumns:'minmax(0,1fr) auto',gap:8,padding:'5px 0',borderBottom:'1px solid #1C2C3F',fontSize:11.5}}>
+                    <span style={{color:'#F4F6F8',fontWeight:700,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap' as const}}>{c.main.name}</span>
+                    <span style={{color:'#7A8FA6',textAlign:'right' as const}}>
+                      {c.diff.includes('dates')&&<span><span style={{textDecoration:'line-through'}}>{span(c.row.start_date,c.row.end_date)}</span> → <span style={{color:'#5DADE2'}}>{span(c.main.start_date,c.main.ongoing?null:c.main.end_date)}</span></span>}
+                      {c.diff.filter((d:string)=>d!=='dates').map((d:string)=><span key={d} style={{marginLeft:8}}>{d==='team'?`team → ${c.main.team||'none'}`:d==='people'?'people → main roster':`state → ${mainState(c.main)}`}</span>)}
+                    </span>
+                  </div>))}
+                {eps.length>0&&<div style={{fontSize:11.5,color:'#C8D4E0',marginTop:10}}>◆ {eps.length} epic{eps.length!==1?'s':''} go back to the main roadmap&apos;s dates: {eps.slice(0,6).map((c:any)=>c.main.name).join(', ')}{eps.length>6?` and ${eps.length-6} more`:''}.</div>}
+                {(ch.addDeps.length>0||ch.dropDeps.length>0)&&<div style={{fontSize:11.5,color:'#C8D4E0',marginTop:8}}>⛓ Dependencies: {ch.dropDeps.length?`${ch.dropDeps.length} from the main roadmap added`:''}{ch.dropDeps.length&&ch.addDeps.length?', ':''}{ch.addDeps.length?`${ch.addDeps.length} only in this strategy removed (${ch.addDeps.slice(0,3).map((d:any)=>`${nm(d.blocker_type,d.blocker_id)||'?'} → ${nm(d.blocked_type,d.blocked_id)||'?'}`).join('; ')}${ch.addDeps.length>3?'…':''})`:''}.</div>}
+                <div style={{display:'flex',justifyContent:'flex-end',gap:8,marginTop:16}}>
+                  <button onClick={()=>setSyncOpen(false)} style={{background:'none',border:'1px solid #243447',borderRadius:6,color:'#7A8FA6',fontSize:12,padding:'7px 14px',cursor:'pointer'}}>Cancel</button>
+                  <button disabled={none} onClick={syncFromMain} style={{background:'#5DADE2',border:'none',borderRadius:6,color:'#0D1B2A',fontSize:12,fontWeight:800,padding:'7px 16px',cursor:none?'default':'pointer',opacity:none?0.5:1}}>⟳ Sync{none?'':` ${ch.rows.length+ch.addDeps.length+ch.dropDeps.length} change${ch.rows.length+ch.addDeps.length+ch.dropDeps.length!==1?'s':''}`}</button>
+                </div>
+              </div>
+            </div>)})()}
           {openAssistant&&<button onClick={()=>openAssistant(`Look at the "${strategy.name}" strategy and draft a Plan A: place the proposed and undated initiatives by quarter on their tracks, respecting dependencies, the code freeze and team capacity. Keep anything you place as proposed.`)}
             style={{background:'none',border:'1px solid #C8973A',borderRadius:6,color:'#C8973A',fontSize:11,fontWeight:700,padding:'5px 10px',cursor:'pointer'}}>💬 Draft Plan A with the assistant</button>}
+          {(()=>{const ch=changesVsMain();const n=ch.rows.length+ch.addDeps.length+ch.dropDeps.length
+            return <button onClick={()=>setSyncOpen(true)} title={n?`${n} difference${n!==1?'s':''} from the main roadmap. Click to see them and bring the main roadmap's dates, states, teams, people and dependencies into this strategy.`:'This strategy matches the main roadmap'}
+              style={{background:'none',border:'1px solid '+(n?'#5DADE2':'#243447'),borderRadius:6,color:n?'#5DADE2':'#7A8FA6',fontSize:11,fontWeight:700,padding:'5px 10px',cursor:'pointer'}}>
+              ⟳ Sync from main{n?` (${n})`:''}</button>})()}
           {(()=>{const ch=changesVsMain();const n=ch.rows.length+ch.addDeps.length+ch.dropDeps.length
             return <button onClick={promote} title={n?`${n} difference${n!==1?'s':''} from the main roadmap. Click to copy this strategy onto it.`:'The main roadmap matches this strategy'}
               style={{background:n?'#27AE60':'none',border:'1px solid '+(n?'#27AE60':'#243447'),borderRadius:6,color:n?'#fff':'#7A8FA6',fontSize:11,fontWeight:700,padding:'5px 10px',cursor:'pointer'}}>
@@ -1605,7 +1657,7 @@ function SettingsPanel({keyDates=[],kdLinkCount,strategy,tracks,projects,teams,i
       <div style={SECTION}>
         <div style={{fontSize:10,color:'#7A8FA6',lineHeight:1.5}}>Changes in this strategy stay here until you promote it.{strategy.promoted_at?` Last promoted ${new Date(strategy.promoted_at).toLocaleDateString()}.`:''}</div>
         <button onClick={duplicateStrategy} style={{background:'none',border:'1px solid #243447',borderRadius:5,color:'#C8C8D4',fontSize:11,padding:'6px 0',cursor:'pointer'}}>⧉ Duplicate to compare options</button>
-        <button onClick={resetToMain} style={{background:'none',border:'1px solid #243447',borderRadius:5,color:'#C8C8D4',fontSize:11,padding:'6px 0',cursor:'pointer'}}>↺ Reset dates to the main roadmap</button>
+        <button onClick={resetToMain} style={{background:'none',border:'1px solid #243447',borderRadius:5,color:'#C8C8D4',fontSize:11,padding:'6px 0',cursor:'pointer'}}>⟳ Sync from the main roadmap…</button>
         <button onClick={deleteStrategy} style={{background:'none',border:'1px solid #5C2B2B',borderRadius:5,color:'#E74C3C',fontSize:11,padding:'6px 0',cursor:'pointer'}}>Delete this strategy</button>
       </div>
     </div>
