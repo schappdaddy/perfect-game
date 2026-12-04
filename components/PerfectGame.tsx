@@ -3631,6 +3631,39 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
     ?[...TEAMS.map(t=>'team:'+t),...[...new Set(groups.map((g:any)=>g.team).filter((t:any)=>t&&!TEAMS.includes(t)))].map(t=>'team:'+t),'team:']
     :[...pTracks.map((t:any)=>'track:'+t.id),'sustain','none']
   if(grouping!=='none')groups.sort((a:any,b:any)=>bandOrder.indexOf(bandOf(a))-bandOrder.indexOf(bandOf(b)))
+  // Initiatives in the same group (work that runs together) stay together, where the group's first
+  // member falls, within their band
+  {
+    const out:any[]=[],done=new Set<string>()
+    for(const g of groups){
+      if(!g.group_name){out.push(g);continue}
+      const k=(grouping!=='none'?bandOf(g):'')+'|'+g.group_name
+      if(done.has(k))continue
+      done.add(k);out.push(...groups.filter((x:any)=>x.group_name===g.group_name&&(grouping==='none'||bandOf(x)===bandOf(g))))
+    }
+    groups.splice(0,groups.length,...out)
+  }
+  const GROUP_H=22
+  // A group's header: its name on the left, a bracket over its members' span on the bars side
+  function groupHeader(group:any,gi:number,side:'label'|'bars'){
+    const gn=group.group_name
+    if(!gn)return null
+    const prev=groups[gi-1]
+    if(gi>0&&prev.group_name===gn&&(grouping==='none'||bandOf(prev)===bandOf(group)))return null
+    const members=groups.filter((x:any)=>x.group_name===gn&&(grouping==='none'||bandOf(x)===bandOf(group)))
+    if(side==='label')return(
+      <div key={'gh-'+group.id} title={`${gn}: ${members.map((m:any)=>m.name).join(', ')}. These run together.`}
+        style={{height:GROUP_H,boxSizing:'border-box' as const,display:'flex',alignItems:'center',gap:6,padding:'0 10px 0 14px',borderBottom:'1px solid #243447',borderLeft:'3px solid #C8973A',background:'rgba(200,151,58,0.06)'}}>
+        <span style={{fontSize:10.5,fontWeight:700,fontStyle:'italic',color:'#C8973A',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap' as const}}>{gn} · runs together</span>
+        <span style={{fontSize:9.5,color:'#7A8FA6',flexShrink:0}}>{members.length}</span>
+      </div>)
+    const xs=members.filter((m:any)=>m.bar_start).map((m:any)=>({a:pct(m.bar_start),b:m.ongoing||!m.bar_end?TOTAL_W:pct(m.bar_end)}))
+    const a=xs.length?Math.min(...xs.map((x:any)=>x.a)):0,b=xs.length?Math.max(...xs.map((x:any)=>x.b)):0
+    return(
+      <div key={'ghb-'+group.id} style={{height:GROUP_H,boxSizing:'border-box' as const,borderBottom:'1px solid #243447',position:'relative',background:'rgba(200,151,58,0.04)'}}>
+        {xs.length>0&&<div style={{position:'absolute',left:a,width:Math.max(4,b-a),top:10,height:8,borderTop:'2px solid #C8973A',borderLeft:'2px solid #C8973A',borderRight:'2px solid #C8973A',boxSizing:'border-box' as const,pointerEvents:'none'}}/>}
+      </div>)
+  }
   const bandInfo=(key:string)=>{
     if(key.startsWith('track:')){const t=pTracks.find((x:any)=>x.id===key.slice(6));return{name:t?.name||'Track',desc:t?.description||'',color:t?.color||'#7A8FA6',dark:true,track:t}}
     if(key.startsWith('team:')){const t=key.slice(5),tm=teamOf(t);return{name:t||'No team',desc:tm?.status==='proposed'?`Proposed team${tm.start_fy?` · from FY${String(tm.start_fy).slice(2)}`:''}`:'',color:t?teamColor(t,'#3A4A5E'):'#3A4A5E',dark:!!t&&teamInk(t)==='#0D1B2A'}}
@@ -3665,9 +3698,9 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
   }
   // Wrap one initiative's rows with its band header (when it's the first in its band)
   function withBand(group:any,gi:number,side:'label'|'bars',render:()=>any){
-    if(grouping==='none')return render()
+    if(grouping==='none')return <Fragment key={'w'+side+group.id}>{groupHeader(group,gi,side)}{render()}</Fragment>
     const key=bandOf(group),first=gi===0||bandOf(groups[gi-1])!==key
-    return <Fragment key={'w'+side+group.id}>{first&&bandHeader(key,side)}{!getCollapsed()['band:'+key]&&render()}</Fragment>
+    return <Fragment key={'w'+side+group.id}>{first&&bandHeader(key,side)}{!getCollapsed()['band:'+key]&&<>{groupHeader(group,gi,side)}{render()}</>}</Fragment>
   }
   const orphans=withDates.filter(i=>!i.parent_project||!projects.find(p=>p.name===i.parent_project))
   // An initiative's rows: each epic (its own dates, or the span of its dated stories) with its
@@ -4358,7 +4391,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
                 const rbd=ragBorder(group.rag)
                 return(
                   <div key={group.id}>
-                    <div style={{height:PARENT_H,background:PROJECT_TERMINAL.includes(group.status)?'rgba(122,143,166,0.05)':rb,borderBottom:'1px solid #243447',borderTop:`2px solid ${PROJECT_TERMINAL.includes(group.status)?'#3A4A5E':rbd}`,display:'flex',alignItems:'center',padding:'0 8px',gap:6,opacity:PROJECT_TERMINAL.includes(group.status)?0.6:1}}>
+                    <div style={{height:PARENT_H,background:PROJECT_TERMINAL.includes(group.status)?'rgba(122,143,166,0.05)':rb,borderBottom:'1px solid #243447',borderTop:`2px solid ${PROJECT_TERMINAL.includes(group.status)?'#3A4A5E':rbd}`,...(group.group_name?{borderLeft:'3px solid #C8973A'}:{}),display:'flex',alignItems:'center',padding:'0 8px',gap:6,opacity:PROJECT_TERMINAL.includes(group.status)?0.6:1}}>
                       <button onClick={()=>toggleCollapse(group.id)} style={{background:'none',border:'none',cursor:'pointer',color:'#C8973A',fontSize:14,padding:'2px 4px',lineHeight:1,flexShrink:0}}>
                         {isCollapsed?'▶':'▼'}
                       </button>
@@ -4958,6 +4991,11 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
                 <input type="checkbox" checked={!!quickProject.ongoing} onChange={e=>updateQuickProject({ongoing:e.target.checked,...(e.target.checked?{end_date:null}:{})})}/>∞
               </label>
               <span style={{background:'#1E3048',border:'1px solid #243447',borderRadius:4,padding:'3px 8px',fontSize:10,color:'#7A8FA6'}}>Items: <span style={{color:'#F4F6F8',fontWeight:600}}>{committedN} committed / {pis.length}</span></span>
+              {/* Group: initiatives that run together, shown together on the roadmap */}
+              <input key={'grp-'+quickProject.id} list="pg-groups" defaultValue={quickProject.group_name||''} placeholder="Group…" title="Group: initiatives that run together are shown together on the roadmap. Pick one or type a new name; clear it to ungroup."
+                onBlur={e=>{const v=e.target.value.trim()||null;if(v!==(quickProject.group_name||null))updateQuickProject({group_name:v})}} onKeyDown={e=>{if(e.key==='Enter')(e.target as HTMLInputElement).blur()}}
+                style={{background:'#1E3048',border:'1px solid '+(quickProject.group_name?'#C8973A':'#243447'),borderRadius:4,color:quickProject.group_name?'#C8973A':'#F4F6F8',fontSize:10,fontWeight:600,padding:'3px 6px',width:130}}/>
+              <datalist id="pg-groups">{[...new Set(projects.map((p:any)=>p.group_name).filter(Boolean))].sort().map((g:any)=><option key={g} value={g}/>)}</datalist>
             </div>
             {quickProject.description&&<div style={{fontSize:12,color:'#B8C4D0',lineHeight:1.5,marginBottom:12}}>{quickProject.description}</div>}
             <div style={{marginBottom:12}}>
