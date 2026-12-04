@@ -478,4 +478,66 @@ function drawBudgetSlides(pptx:any,strategy:any,{projects,strategyItems,tracks,s
       note(slide,'Share of each fiscal year\'s working days the person is assigned to initiatives in this strategy. A person on two overlapping initiatives is 50% on each for that time.')
     }
   }
+
+  // 6 · Contractors: by vendor, by person, by initiative
+  {
+    const allC=sumAll(costed,'contractor'),allT=sumAll(costed)
+    // 6a · By vendor
+    {
+      const slide=baseSlide(pptx,strategy,'Contractors by vendor')
+      const rows:any[]=[[th('Vendor',{align:'left'}),th('People'),...fys.map(fy=>th(fyLabel(fy))),th('Total'),th('Share')]]
+      for(const v of r.vendorRows){
+        const g=r.contractorVendors.find((x:any)=>x.vendor===v.v),n=g?g.list.filter((c:any)=>c.total>0).length:0
+        rows.push([td(v.v,{align:'left',bold:true}),td(String(n)),...fys.map(fy=>td(fmtUSD(v.byFy[fy]||0))),td(fmtUSD(v.total),{bold:true}),td(pctOf(v.total,allC))])
+      }
+      rows.push([td('All contractors',{align:'left',bold:true,color:ORANGE}),td(String(r.contractorVendors.reduce((s:number,g:any)=>s+g.list.filter((c:any)=>c.total>0).length,0)),{bold:true,color:ORANGE}),
+        ...fys.map(fy=>td(fmtUSD(sumFy(costed,fy,'contractor')),{bold:true,color:ORANGE})),td(fmtUSD(allC),{bold:true,color:ORANGE}),td('100%',{color:ORANGE})])
+      const fw=(12.2-3.2-0.9-1.4-0.9)/cols
+      table(slide,rows,0.75,1.3,[3.2,0.9,...fys.map(()=>fw),1.4,0.9])
+      note(slide,`Contractors are ${pctOf(allC,allT)} of this strategy's budget (${fmtUSD(allC)} of ${fmtUSD(allT)}). Share is of the contractor total.`)
+    }
+    // 6b · By person, grouped by vendor
+    {
+      const header=[th('Contractor',{align:'left'}),th('Role · team',{align:'left'}),th('Rate'),...fys.map(fy=>th(fyLabel(fy))),th('Total'),th('Working on',{align:'left'})]
+      const body:any[]=[]
+      for(const g of r.contractorVendors){
+        body.push([band(`${String(g.vendor).toUpperCase()} · ${fmtUSD(g.total)}`,cols+5)])
+        for(const c of g.list)body.push([td(c.person.name,{align:'left',bold:true}),td(`${c.role||'—'}${c.person.team?` · ${c.person.team}`:''}`,{align:'left',color:MUTED,fontSize:8}),
+          td(c.rate?`$${Math.round(c.rate)}/h`:'—',{color:MUTED}),...fys.map(fy=>td(c.byFy[fy]?fmtK(c.byFy[fy]):'·',{color:c.byFy[fy]?INK:'B8BEC6'})),
+          td(c.total?fmtUSD(c.total):'—',{bold:!!c.total}),td(c.projects.join(', ')||'Not assigned',{align:'left',fontSize:8,color:c.projects.length?INK:MUTED})])
+      }
+      const fw=(12.2-2.0-2.4-0.8-1.1-3.0)/cols
+      const colW=[2.0,2.4,0.8,...fys.map(()=>fw),1.1,3.0]
+      const per=18
+      if(!body.length){const slide=baseSlide(pptx,strategy,'Contractors by person');note(slide,'No contractors.')}
+      for(let i=0,n=1;i<body.length;i+=per,n++){
+        const slide=baseSlide(pptx,strategy,`Contractors by person${n>1?' (continued)':''}`)
+        table(slide,[header,...body.slice(i,i+per)],0.75,1.3,colW)
+        note(slide,'Each contractor\'s cost on this strategy\'s initiatives: assigned days x 8 hours x rate. Someone on two overlapping initiatives is split evenly between them.')
+      }
+    }
+    // 6c · By initiative, grouped by team
+    {
+      const header=[th('Initiative',{align:'left'}),th('Contractors',{align:'left'}),...fys.map(fy=>th(fyLabel(fy))),th('Total'),th('Of initiative')]
+      const body:any[]=[]
+      for(const g of r.byTeam){
+        const list=g.list.filter((x:any)=>sumAll([x],'contractor')>0)
+        if(!list.length)continue
+        body.push({h:0.28,cells:[band(`${g.team.toUpperCase()} · ${fmtUSD(sumAll(list,'contractor'))}`,cols+4)]})
+        for(const x of list.sort((a:any,b:any)=>sumAll([b],'contractor')-sumAll([a],'contractor'))){
+          const who=r.contractorsOn(x).join(', ')||'—',lines=Math.max(1,Math.ceil(who.length/52))
+          body.push({h:Math.max(0.3,0.12+lines*0.15),cells:[td(x.p.name,{align:'left',bold:true}),td(who,{align:'left',color:MUTED,fontSize:8}),
+            ...fys.map(fy=>td(fyOf(x,fy,'contractor')?fmtK(fyOf(x,fy,'contractor')):'·',{color:fyOf(x,fy,'contractor')?INK:'B8BEC6'})),
+            td(fmtUSD(sumAll([x],'contractor')),{bold:true}),td(pctOf(sumAll([x],'contractor'),sumAll([x])),{color:MUTED})]})
+        }
+      }
+      const fw=(12.2-3.0-3.0-1.1-1.0)/cols
+      const colW=[3.0,3.0,...fys.map(()=>fw),1.1,1.0]
+      let page:any[]=[],h=0,n=0
+      const flush=()=>{if(!page.length)return;n++;const slide=baseSlide(pptx,strategy,`Contractor cost by initiative${n>1?' (continued)':''}`);table(slide,[header,...page.map(p=>p.cells)],0.75,1.3,colW)
+        note(slide,'Only initiatives with contractor cost. "Of initiative" is the contractor share of that initiative\'s cost.');page=[];h=0}
+      for(const row of body){if(h+row.h>5.4)flush();page.push(row);h+=row.h}
+      flush()
+    }
+  }
 }
