@@ -133,5 +133,33 @@ export function reportData({entries,personMonth,people,roles,teams,fys,quarters}
     return{vendor:v,list,total:list.reduce((s:number,c:any)=>s+c.total,0)}}).sort((a:any,b:any)=>b.total-a.total||String(a.vendor).localeCompare(String(b.vendor)))
   // Contractors on an initiative's roster
   const contractorsOn=(x:any)=>[...new Set((x.roster||[]).map((r:any)=>people.find((p:any)=>p.id===r.person_id)).filter((p:any)=>p&&p.type==='contractor').map((p:any)=>`${p.name}${p.vendor?` (${p.vendor})`:''}`))] as string[]
-  return{costed,fyOf,sumFy,sumAll,vendorRows,byTeam,slotNames,peopleText,staff,teamCap,contractorVendors,contractorsOn}
+  // Cost of ownership: what people cost whether or not they're assigned. Full = every working day
+  // of each fiscal year (to the person's last day, if they have one) × 8h × rate. Allocated = the
+  // days assigned to initiatives in this strategy × 8h × rate (as initiative costs are worked out),
+  // and its CapEx share. who: which people (everyone, or contractors).
+  const ownership=(who:(p:any)=>boolean)=>{
+    const pop=people.filter((p:any)=>personTeams.includes(p.team)&&p.active!==false&&(!p.termination_date||p.termination_date>=winStart)&&who(p))
+    const rowOf=(person:any)=>{
+      const rate=rateFor({person_id:person.id},people,roles),roleObj=roles.find((x:any)=>x.id===person.role_id)
+      const full:Record<number,number>={},alloc:Record<number,number>={},capex:Record<number,number>={},projects=new Set<string>()
+      for(const fy of fys){
+        const s=`${fy-1}-04-01`,e0=`${fy}-03-31`,e=person.termination_date&&person.termination_date<e0?person.termination_date:e0
+        full[fy]=e>=s?workdaysBetween(s,e)*8*rate:0
+      }
+      const pm=personMonth.get(person.id)
+      if(pm)for(const[k,cell]of pm)for(const[pid,days]of cell.share){
+        const fy=fyOfKey(k);if(!fys.includes(fy))continue
+        const c=(days as number)*8*rate
+        alloc[fy]=(alloc[fy]||0)+c;capex[fy]=(capex[fy]||0)+c*capexShare(roleObj,projOf(pid)?.budget_type||'build');projects.add(pid)
+      }
+      return{person,role:roleName(person.role_id,roles),vendor:person.vendor||'No vendor',team:person.team,rate,full,alloc,capex,
+        projects:[...projects].map(id=>projOf(id)?.name||'Another initiative')}
+    }
+    const list=pop.map(rowOf).sort((a:any,b:any)=>a.person.name.localeCompare(b.person.name))
+    const sum=(rows:any[],k:'full'|'alloc'|'capex')=>{const o:Record<number,number>={};for(const fy of fys)o[fy]=rows.reduce((t:number,x:any)=>t+(x[k][fy]||0),0);return o}
+    // Allocated time of everyone of this kind (any team), to tell open-role cost apart
+    const allAlloc=sum(people.filter((p:any)=>who(p)).map(rowOf),'alloc')
+    return{list,heads:list.length,full:sum(list,'full'),alloc:sum(list,'alloc'),capex:sum(list,'capex'),allAlloc,sum}
+  }
+  return{costed,fyOf,sumFy,sumAll,vendorRows,byTeam,slotNames,peopleText,staff,teamCap,contractorVendors,contractorsOn,ownership,personTeams}
 }
