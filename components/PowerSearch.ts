@@ -3,7 +3,7 @@
 // field:value ("status:ready", "intake:delivery", "release:jan", "team:cx"), quote values with
 // spaces ('initiative:"hoka loyalty"'), and put - in front to exclude ("-status:done").
 // Jira keys and IDs match with or without the dash ("rtl12" finds RTL-1234).
-import { jiraKeyOf } from './JiraLink'
+import { jiraKeyOf, jpdKeyOf } from './JiraLink'
 import { teamShort } from './Teams'
 
 const MONTHS=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec']
@@ -16,6 +16,7 @@ export type SearchCtx={epics:any[],projects:any[],intakeStages:any[]}
 // The columns, and the names you can use for each
 export const SEARCH_FIELDS:{key:string,names:string[],label:string}[]=[
   {key:'id',names:['id','key','jira'],label:'ID or Jira key'},
+  {key:'jpd',names:['jpd','intakekey'],label:'JPD (intake) key'},
   {key:'name',names:['name','title'],label:'Name'},
   {key:'desc',names:['desc','description'],label:'Description'},
   {key:'status',names:['status','st'],label:'Status'},
@@ -70,7 +71,7 @@ function columns(x:any,kind:'item'|'epic',ctx:SearchCtx):Record<string,string>{
   const type=kind==='epic'?`epic ${x.request_type||''}`:`${x.request_type==='Bug'?'bug':'story'} ${x.request_type||''}`
   const q=x.plan_quarter?`${x.plan_quarter} ${String(x.plan_quarter).replace('-',' ')}`:''
   return{
-    id:`${x.item_id||''} ${jiraKeyOf(x)||''}`,
+    id:`${x.item_id||''} ${jiraKeyOf(x)||''} ${jpdKeyOf(x)||''}`,jpd:jpdKeyOf(x)||'',
     name:x.name||'',desc:x.description||'',status:x.status||'',priority:x.priority||'',
     team:`${x.team||''} ${x.team?teamShort(x.team):''}`,type,swimlane:x.swimlane||'',region:x.region||'',vendor:x.vendor||'',
     initiative:proj?.name||x.parent_project||'',epic:epic?.name||'',tag:(x.tags||[]).join(' '),
@@ -88,7 +89,7 @@ export function matchSearch(x:any,kind:'item'|'epic',terms:SearchTerm[],ctx:Sear
       const s=text.toLowerCase()
       if(s.includes(t.value))return true
       // IDs and Jira keys also match without the dash or spaces
-      if((key==='id'||!key)&&norm(t.value).length>=2){const n=norm(t.value);return cols.id.split(' ').some(w=>w&&norm(w).includes(n))}
+      if((key==='id'||key==='jpd'||!key)&&norm(t.value).length>=2){const n=norm(t.value);return (key==='jpd'?cols.jpd:cols.id).split(' ').some(w=>w&&norm(w).includes(n))}
       return false
     }
     const found=t.field?hit(cols[t.field]||'',t.field):Object.entries(cols).some(([k,v])=>k==='id'?hit(v,'id'):v.toLowerCase().includes(t.value))

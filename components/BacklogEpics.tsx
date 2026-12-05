@@ -107,7 +107,7 @@ export function EpicRow({colOrder=BACKLOG_COLS.map(c=>c[0]),tagProps={},epic,pro
         name:<td style={{...TD,minWidth:240}}>
         <div style={{fontSize:12.5,fontWeight:800,color:'#F4F6F8',lineHeight:1.35}}><InlineText value={epic.name} width={230} onSave={v=>v&&upd({name:v})}>{epic.name}</InlineText></div>
         <div style={{display:'flex',alignItems:'center',gap:5,marginTop:3}}>
-          {setEpics&&<IntakeBubble kind="epic" x={epic} size={12} apply={(f:any)=>setEpics((p:any[])=>p.map(r=>r.id===epic.id?{...r,...f}:r))}/>}{setEpics&&<ReadinessPips kind="epic" x={epic} apply={(f:any)=>setEpics((p:any[])=>p.map(r=>r.id===epic.id?{...r,...f}:r))} size={12}/>}{setEpics&&<JiraChip kind="epic" x={epic} apply={(f:any)=>setEpics((p:any[])=>p.map(r=>r.id===epic.id?{...r,...f}:r))} size={10}/>}</div>
+          {setEpics&&<IntakeBubble kind="epic" x={epic} size={12} apply={(f:any)=>setEpics((p:any[])=>p.map(r=>r.id===epic.id?{...r,...f}:r))}/>}{setEpics&&<ReadinessPips kind="epic" x={epic} apply={(f:any)=>setEpics((p:any[])=>p.map(r=>r.id===epic.id?{...r,...f}:r))} size={12}/>}{setEpics&&<><JiraChip kind="epic" x={epic} apply={(f:any)=>setEpics((p:any[])=>p.map(r=>r.id===epic.id?{...r,...f}:r))} size={10}/><JiraChip link="jpd" kind="epic" x={epic} apply={(f:any)=>setEpics((p:any[])=>p.map(r=>r.id===epic.id?{...r,...f}:r))} size={10}/></>}</div>
         <div style={{display:'flex',alignItems:'center',gap:6,marginTop:4}}>
           <div style={{width:90,height:4,borderRadius:2,background:'#243447',overflow:'hidden'}}><div style={{width:pct+'%',height:'100%',background:pct===100?'#27AE60':EPIC}}/></div>
           <span style={{fontSize:10,color:'#7A8FA6'}}>{done}/{its.length} stories done</span>
@@ -128,7 +128,7 @@ export function EpicRow({colOrder=BACKLOG_COLS.map(c=>c[0]),tagProps={},epic,pro
           style={{width:44,background:'transparent',border:'1px solid rgba(224,123,42,0.45)',borderRadius:4,color:EPIC,fontWeight:700,fontSize:11,textAlign:'center' as const,padding:'2px 0'}}/>}
       </td>,
         swimlane:<td style={{...TD,fontSize:11,color:'#7A8FA6'}}><InlineSelect value={epic.swimlane||''} options={blank(opts.swimlanes||[])} onChange={v=>upd({swimlane:v})}>{epic.swimlane||'—'}</InlineSelect></td>,
-        status:<td style={TD}><InlineSelect value={epic.status||'Backlog'} options={statusOpts.length?statusOpts:EPIC_STATUSES} onChange={v=>v&&upd({status:v})}><span style={{color:STATUS_CLR[epic.status]||'#7A8FA6',fontSize:11,fontWeight:600}}>{epic.status||'New'}</span></InlineSelect></td>,
+        status:<td style={{...TD,whiteSpace:'nowrap' as const}}><InlineSelect value={epic.status||'Backlog'} options={statusOpts.length?statusOpts:EPIC_STATUSES} onChange={v=>v&&upd({status:v})}><span style={{color:STATUS_CLR[epic.status]||'#7A8FA6',fontSize:11,fontWeight:600}}>{epic.status||'New'}</span></InlineSelect></td>,
         team:<td style={{...TD,fontSize:10,color:'#7A8FA6'}}><InlineSelect value={epic.team||''} options={blank(TEAM_NAMES)} onChange={v=>upd({team:v})}>{epic.team==='Consumer Experience'?'CE':epic.team==='Operational Efficiency'?'OE':'—'}</InlineSelect></td>,
         effort:<td style={{...TD,textAlign:'center' as const,fontSize:11}}><InlineSelect value={epic.effort||''} options={blank(['S','M','L','XL'])} onChange={v=>upd({effort:v})}>{epic.effort||'—'}</InlineSelect></td>,
         request_type:<td style={{...TD,fontSize:11,color:EPIC,fontWeight:700}}><InlineSelect value={epic.request_type||''} options={[{value:'',label:'Epic'},...(opts.requestTypes||[]).map((o:string)=>({value:o,label:o}))]} onChange={v=>upd({request_type:v})}>{epic.request_type?`Epic · ${epic.request_type}`:'Epic'}</InlineSelect></td>,
@@ -221,7 +221,7 @@ export function EpicPanel({epic,projects,items,setItems,setEpics,statusOpts,prio
       <div style={{padding:'14px 16px',borderBottom:'1px solid #243447',borderTop:`3px solid ${EPIC}`,display:'flex',alignItems:'center',gap:8}}>
         <div style={{flex:1}}>
           <div style={{fontSize:10,color:EPIC,fontWeight:800,letterSpacing:1,display:'flex',alignItems:'center',gap:8}}>◆ EPIC
-            <JiraChip kind="epic" x={epic} add size={10} apply={(f:any)=>setEpics((p:any[])=>p.map((r:any)=>r.id===epic.id?{...r,...f}:r))}/>
+            <JiraChip kind="epic" x={epic} add size={10} apply={(f:any)=>setEpics((p:any[])=>p.map((r:any)=>r.id===epic.id?{...r,...f}:r))}/><JiraChip link="jpd" kind="epic" x={epic} add size={10} apply={(f:any)=>setEpics((p:any[])=>p.map((r:any)=>r.id===epic.id?{...r,...f}:r))}/>
             <IntakeBubble kind="epic" x={epic} size={11} apply={(f:any)=>setEpics((p:any[])=>p.map((r:any)=>r.id===epic.id?{...r,...f}:r))}/></div>
           <div style={{fontSize:13,fontWeight:700,color:'#F4F6F8',marginTop:2,lineHeight:1.3}}>{epic.name}</div>
         </div>

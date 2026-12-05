@@ -1125,7 +1125,7 @@ function ProjectDetail({project,items,setItems,projects,setProjects,milestones,s
           <div style={{fontSize:14,fontWeight:700,color:'#F4F6F8',overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis'}}>{project.name}</div>
           <div style={{fontSize:11,color:'#7A8FA6',marginTop:1,display:'flex',alignItems:'center',gap:8}}>{projectItems.length} items · {projectMilestones.length} milestones
             <IntakeBubble x={project} apply={(f:any)=>setProjects((p:any[])=>p.map((r:any)=>r.id===project.id?{...r,...f}:r))}/>
-            <JiraChip kind="project" x={project} add apply={(f:any)=>setProjects((p:any[])=>p.map((r:any)=>r.id===project.id?{...r,...f}:r))}/></div>
+            <JiraChip kind="project" x={project} add apply={(f:any)=>setProjects((p:any[])=>p.map((r:any)=>r.id===project.id?{...r,...f}:r))}/><JiraChip link="jpd" kind="project" x={project} add apply={(f:any)=>setProjects((p:any[])=>p.map((r:any)=>r.id===project.id?{...r,...f}:r))}/></div>
           <div style={{marginTop:4}}><TagEditor value={project.tags||[]} onChange={v=>setProjectTags(setProjects,project,v)} size={10} max={8} placeholder="+ Tag"/></div>
         </div>
         <span style={{color:ragColor,fontSize:14}}>{project.rag==='Green'?'🟢':project.rag==='Amber'?'🟡':project.rag==='Red'?'🔴':'⚪'}</span>
@@ -1882,7 +1882,7 @@ function Projects({items,setItems,projects,setProjects,milestones,setMilestones,
                       <span style={{fontSize:11,color:'#7A8FA6'}}>{teamShort(project.team)||'—'}</span>
                       <IntakeBubble x={project} size={13} apply={(f:any)=>setProjects((p:any[])=>p.map((r:any)=>r.id===project.id?{...r,...f}:r))}/>
                       <ReadinessPips kind="project" x={project} size={13} apply={(f:any)=>setProjects((p:any[])=>p.map((r:any)=>r.id===project.id?{...r,...f}:r))}/>
-                      <JiraChip kind="project" x={project} size={10} apply={(f:any)=>setProjects((p:any[])=>p.map((r:any)=>r.id===project.id?{...r,...f}:r))}/>
+                      <JiraChip kind="project" x={project} size={10} apply={(f:any)=>setProjects((p:any[])=>p.map((r:any)=>r.id===project.id?{...r,...f}:r))}/><JiraChip link="jpd" kind="project" x={project} size={10} apply={(f:any)=>setProjects((p:any[])=>p.map((r:any)=>r.id===project.id?{...r,...f}:r))}/>
                       <TagEditor value={project.tags||[]} onChange={v=>setProjectTags(setProjects,project,v)} size={10} max={4}/>
                       {violations.length>0&&<span style={{background:'rgba(192,57,43,0.15)',border:'1px solid rgba(192,57,43,0.4)',borderRadius:5,padding:'2px 7px',fontSize:11,color:'#E74C3C'}}>⚠️ {violations.length} violation{violations.length!==1?'s':''}</span>}
                       {projectMilestones.length>0&&<span style={{background:'rgba(200,151,58,0.15)',border:'1px solid rgba(200,151,58,0.3)',borderRadius:5,padding:'2px 7px',fontSize:11,color:'#C8973A'}}>🏁 {projectMilestones.length} milestone{projectMilestones.length!==1?'s':''}</span>}
@@ -2901,7 +2901,7 @@ const sorted=items.filter(i=>!isItemDone(i)).sort((a,b)=>{
       </div>
       {!planning&&<div style={{display:'flex',flexDirection:'column',gap:6,padding:'8px 20px',borderBottom:'1px solid #243447',background:'#162436'}}>
       <div style={{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center'}}>
-        <input type="search" placeholder="Search everything… (e.g. intake:delivery)" value={srch} onChange={e=>setSrch(e.target.value)} onKeyDown={e=>{if(e.key==='Escape')setSrch('')}}
+        <input type="search" placeholder="Search… try team:cx or jpd:INT-42" value={srch} onChange={e=>setSrch(e.target.value)} onKeyDown={e=>{if(e.key==='Escape')setSrch('')}}
           title={`Filters as you type. Words match any column; every word must match.\nOne column: field:value, e.g. status:ready  intake:delivery  release:jan  team:cx  type:bug  initiative:"hoka loyalty"\nExclude: -status:done\n\nFields: ${SEARCH_FIELDS.map(f=>`${f.names[0]} (${f.label})`).join(', ')}`}
           style={{...sel,width:250}}/>
         <select value={ft} onChange={e=>setFt(e.target.value)} style={{...sel,maxWidth:150}}><option value="All">All Teams</option>{TEAMS.map(t=><option key={t}>{t}</option>)}</select>
@@ -3050,18 +3050,18 @@ const sorted=items.filter(i=>!isItemDone(i)).sort((a,b)=>{
                     </td>
                     {inColumnOrder(colOrder,{
                       tags:<td style={{...TD,maxWidth:180}}><TagEditor value={item.tags||[]} onChange={v=>upd(item.id,'tags',v)} {...tagProps}/></td>,
-                      item_id:<td style={{...TD,color:'#7A8FA6',fontFamily:'monospace',fontSize:10}}>{item.item_id}</td>,
-                      name:<td style={{...TD,minWidth:240,paddingLeft:item.__indent?30:12,borderLeft:item.__indent?'2px solid rgba(224,123,42,0.35)':undefined}}>
+                      item_id:<td style={{...TD,color:'#7A8FA6',fontFamily:'monospace',fontSize:10,whiteSpace:'nowrap' as const}}>{item.item_id}</td>,
+                      name:<td style={{...TD,minWidth:300,paddingLeft:item.__indent?30:12,borderLeft:item.__indent?'2px solid rgba(224,123,42,0.35)':undefined}}>
                       <div style={{fontSize:12,color:'#F4F6F8',fontWeight:isSel?700:400,lineHeight:1.35,marginBottom:3,display:'flex',alignItems:'flex-start',gap:4}}>{rt(item.request_type)&&<span style={{flexShrink:0}}>{rt(item.request_type)}</span>}<span style={{minWidth:0}}><InlineText value={item.name} width={220} onSave={v=>v&&upd(item.id,'name',v)}>{item.name}</InlineText></span></div>
-                      <div style={{display:'flex',alignItems:'center',gap:6,flexWrap:'wrap' as const}}>
-                        <IntakeBubble kind="item" x={item} size={12} apply={f=>setItems((p:any[])=>p.map(r=>r.id===item.id?{...r,...f}:r))}/><ReadinessPips kind="item" x={item} apply={f=>setItems((p:any[])=>p.map(r=>r.id===item.id?{...r,...f}:r))} size={12}/><JiraChip kind="item" x={item} apply={f=>setItems((p:any[])=>p.map(r=>r.id===item.id?{...r,...f}:r))} size={10}/>
+                      <div style={{display:'flex',alignItems:'center',gap:4,flexWrap:'wrap' as const,rowGap:3}}>
+                        <IntakeBubble kind="item" x={item} size={12} apply={f=>setItems((p:any[])=>p.map(r=>r.id===item.id?{...r,...f}:r))}/><ReadinessPips kind="item" x={item} apply={f=>setItems((p:any[])=>p.map(r=>r.id===item.id?{...r,...f}:r))} size={12}/><JiraChip kind="item" x={item} apply={f=>setItems((p:any[])=>p.map(r=>r.id===item.id?{...r,...f}:r))} size={10}/><JiraChip link="jpd" kind="item" x={item} apply={f=>setItems((p:any[])=>p.map(r=>r.id===item.id?{...r,...f}:r))} size={10}/>
                         {item.start_date&&item.end_date
                           ?<span onClick={e=>{e.stopPropagation();uncommitBacklogItem(item)}} title={`Committed: ${item.start_date} → ${item.end_date} — click to uncommit`}
                               style={{background:'rgba(39,174,96,0.15)',color:'#27AE60',border:'1px solid rgba(39,174,96,0.4)',borderRadius:4,padding:'1px 6px',fontSize:9,fontWeight:700,flexShrink:0,cursor:'pointer'}}>
                               ✓ committed
                             </span>
                           :!ITEM_TERMINAL.includes(item.status)&&(
-                            <span onClick={e=>{e.stopPropagation();commitBacklogItem(item)}} title="Commit — set real dates, either from the initiative's timeline or your own"
+                            <span className="pg-empty" onClick={e=>{e.stopPropagation();commitBacklogItem(item)}} title="Commit — set real dates, either from the initiative's timeline or your own"
                               style={{background:'none',color:'#7A8FA6',border:'1px dashed #243447',borderRadius:4,padding:'1px 6px',fontSize:9,fontWeight:700,flexShrink:0,cursor:'pointer'}}>
                               + Commit
                             </span>
@@ -3102,7 +3102,7 @@ const sorted=items.filter(i=>!isItemDone(i)).sort((a,b)=>{
                             style={{width:44,background:'transparent',border:'1px solid #243447',borderRadius:4,color:'#C8973A',fontWeight:700,fontSize:11,textAlign:'center' as const,padding:'2px 0'}}/>}
                     </td>,
                       swimlane:<td style={{...TD,fontSize:11,color:'#7A8FA6'}}><InlineSelect value={item.swimlane||''} options={[{value:'',label:'—'},...swimlaneOpts.map((o:string)=>({value:o,label:o}))]} onChange={v=>upd(item.id,'swimlane',v)}>{item.swimlane||'—'}</InlineSelect></td>,
-                      status:<td style={TD}><InlineSelect value={item.status} options={statusOpts} onChange={v=>v&&upd(item.id,'status',v)}><span style={{color:sc(item.status),fontSize:11,fontWeight:600}}>{item.status}</span></InlineSelect></td>,
+                      status:<td style={{...TD,whiteSpace:'nowrap' as const}}><InlineSelect value={item.status} options={statusOpts} onChange={v=>v&&upd(item.id,'status',v)}><span style={{color:sc(item.status),fontSize:11,fontWeight:600}}>{item.status}</span></InlineSelect></td>,
                       team:<td style={{...TD,fontSize:10,color:'#7A8FA6'}}><InlineSelect value={item.team||''} options={[{value:'',label:'—'},...TEAMS.map(t=>({value:t,label:t}))]} onChange={v=>upd(item.id,'team',v)}>{teamShort(item.team)||'—'}</InlineSelect></td>,
                       effort:<td style={{...TD,textAlign:'center' as const,fontSize:11}}><InlineSelect value={item.effort||''} options={[{value:'',label:'—'},...EFFORTS.map(o=>({value:o,label:o}))]} onChange={v=>upd(item.id,'effort',v)}>{item.effort||'—'}</InlineSelect></td>,
                       request_type:<td style={{...TD,fontSize:11,color:'#7A8FA6'}}><span style={{display:'inline-flex',alignItems:'center',gap:5}}>
@@ -3150,7 +3150,7 @@ const sorted=items.filter(i=>!isItemDone(i)).sort((a,b)=>{
             <div style={{padding:'14px 16px',borderBottom:'1px solid #243447',display:'flex',alignItems:'center',gap:8,flexShrink:0}}>
               <div style={{flex:1}}>
                 <div style={{fontSize:10,color:'#7A8FA6',fontFamily:'monospace',display:'flex',alignItems:'center',gap:8}}>{selected.item_id}
-                  <JiraChip kind="item" x={selected} add size={10} apply={(f:any)=>{setItems((p:any[])=>p.map((r:any)=>r.id===selected.id?{...r,...f}:r));setSelected((sl:any)=>sl&&sl.id===selected.id?{...sl,...f}:sl)}}/>
+                  <JiraChip kind="item" x={selected} add size={10} apply={(f:any)=>{setItems((p:any[])=>p.map((r:any)=>r.id===selected.id?{...r,...f}:r));setSelected((sl:any)=>sl&&sl.id===selected.id?{...sl,...f}:sl)}}/><JiraChip link="jpd" kind="item" x={selected} add size={10} apply={(f:any)=>{setItems((p:any[])=>p.map((r:any)=>r.id===selected.id?{...r,...f}:r));setSelected((sl:any)=>sl&&sl.id===selected.id?{...sl,...f}:sl)}}/>
                   <IntakeBubble kind="item" x={selected} size={11} apply={(f:any)=>{setItems((p:any[])=>p.map((r:any)=>r.id===selected.id?{...r,...f}:r));setSelected((sl:any)=>sl&&sl.id===selected.id?{...sl,...f}:sl)}}/></div>
                 <div style={{fontSize:13,fontWeight:700,color:'#F4F6F8',marginTop:2,lineHeight:1.3}}>{selected.name}</div>
               </div>
@@ -4096,7 +4096,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
       <InlineSelect value={x.release_month||''} options={releaseOptions(releases,x.release_month)} onChange={(v:any)=>setReleaseOf(kind,x,v||null)}
         title={x.release_month?`Ships in the ${fmtMonthKey(x.release_month)} release · click to change`:'Not in a release · click to assign one'}>
         {x.release_month?<span style={{fontSize:9,fontWeight:800,color:'#5DADE2',border:'1px solid rgba(93,173,226,0.5)',borderRadius:8,padding:'0 5px',whiteSpace:'nowrap' as const}}>📦 {MONTHS_SHORT[Number(x.release_month.split('-')[1])-1]} {String(x.release_month).slice(2,4)}</span>
-          :<span style={{fontSize:9,color:'#3A4A5E',border:'1px dashed #3A4A5E',borderRadius:8,padding:'0 5px',whiteSpace:'nowrap' as const}}>📦 +</span>}
+          :<span className="pg-empty" style={{fontSize:9,color:'#7A8FA6',border:'1px dashed #3A4A5E',borderRadius:8,padding:'0 5px',whiteSpace:'nowrap' as const}}>📦 +</span>}
       </InlineSelect>
     </span>
   )
@@ -4391,7 +4391,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
                 const rbd=ragBorder(group.rag)
                 return(
                   <div key={group.id}>
-                    <div style={{height:PARENT_H,background:PROJECT_TERMINAL.includes(group.status)?'rgba(122,143,166,0.05)':rb,borderBottom:'1px solid #243447',borderTop:`2px solid ${PROJECT_TERMINAL.includes(group.status)?'#3A4A5E':rbd}`,...(group.group_name?{borderLeft:'3px solid #C8973A'}:{}),display:'flex',alignItems:'center',padding:'0 8px',gap:6,opacity:PROJECT_TERMINAL.includes(group.status)?0.6:1}}>
+                    <div data-row="" style={{height:PARENT_H,background:PROJECT_TERMINAL.includes(group.status)?'rgba(122,143,166,0.05)':rb,borderBottom:'1px solid #243447',borderTop:`2px solid ${PROJECT_TERMINAL.includes(group.status)?'#3A4A5E':rbd}`,...(group.group_name?{borderLeft:'3px solid #C8973A'}:{}),display:'flex',alignItems:'center',padding:'0 8px',gap:6,opacity:PROJECT_TERMINAL.includes(group.status)?0.6:1}}>
                       <button onClick={()=>toggleCollapse(group.id)} style={{background:'none',border:'none',cursor:'pointer',color:'#C8973A',fontSize:14,padding:'2px 4px',lineHeight:1,flexShrink:0}}>
                         {isCollapsed?'▶':'▼'}
                       </button>
@@ -4404,7 +4404,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
                         <div style={{display:'flex',alignItems:'center',gap:5,fontSize:9,color:'#7A8FA6',minWidth:0,overflow:'hidden',whiteSpace:'nowrap' as const}}>
                           <span title={`${childItems.length} committed · ${group.status}`} style={{flex:1,minWidth:0,overflow:'hidden',textOverflow:'ellipsis'}}>{childItems.length} committed · {group.status}</span>
                           <span style={{display:'inline-flex',alignItems:'center',gap:4,flexShrink:0}}>
-                            {relChip('project',group)}<IntakeBubble x={group} size={11} maxName={58} apply={f=>setProjects((p:any[])=>p.map(r=>r.id===group.id?{...r,...f}:r))}/><ReadinessPips kind="project" x={group} apply={f=>setProjects((p:any[])=>p.map(r=>r.id===group.id?{...r,...f}:r))} size={11}/><JiraChip kind="project" x={group} compact size={9}/>
+                            {relChip('project',group)}<IntakeBubble x={group} size={11} maxName={58} apply={f=>setProjects((p:any[])=>p.map(r=>r.id===group.id?{...r,...f}:r))}/><ReadinessPips kind="project" x={group} apply={f=>setProjects((p:any[])=>p.map(r=>r.id===group.id?{...r,...f}:r))} size={11}/><JiraChip kind="project" x={group} compact size={9}/><JiraChip link="jpd" kind="project" x={group} compact size={9}/>
                           </span>
                         </div>
                       </div>
@@ -4415,9 +4415,9 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
                           {r.count>0?<button onClick={()=>toggleEpic(e.id)} title={`${closed?'Show':'Hide'} its ${r.count} stor${r.count===1?'y':'ies'}`} style={{background:'none',border:'none',cursor:'pointer',color:'#E07B2A',fontSize:10,padding:'2px',width:14,flexShrink:0}}>{closed?'▶':'▼'}</button>:<span style={{width:14,flexShrink:0}}/>}
                           <div onClick={()=>setQuickWork({kind:'epic',id:e.id})} title="Click for quick edits to this epic" style={{overflow:'hidden',flex:1,minWidth:0,cursor:'pointer'}}>
                             <div style={{fontSize:11,fontWeight:700,color:'#F4F6F8',overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis'}}><span style={{color:'#E07B2A'}}>◆</span> {e.name}</div>
-                            <div style={{display:'flex',alignItems:'center',gap:5,fontSize:9,color:'#7A8FA6',whiteSpace:'nowrap' as const}}>
+                            <div data-row="" style={{display:'flex',alignItems:'center',gap:5,fontSize:9,color:'#7A8FA6',whiteSpace:'nowrap' as const}}>
                               <span style={{flex:1,minWidth:0,overflow:'hidden',textOverflow:'ellipsis'}}>EPIC · {r.count} stor{r.count===1?'y':'ies'} · <span style={{color:sc(e.status),fontWeight:700}}>{e.status||'Backlog'}</span></span>
-                              <span style={{display:'inline-flex',alignItems:'center',gap:4,flexShrink:0}}>{relChip('epic',e)}<IntakeBubble kind="epic" x={e} size={11} apply={f=>setEpics?.((p:any[])=>p.map(r=>r.id===e.id?{...r,...f}:r))}/><ReadinessPips kind="epic" x={e} apply={f=>setEpics?.((p:any[])=>p.map(r=>r.id===e.id?{...r,...f}:r))} size={11}/><JiraChip kind="epic" x={e} compact size={9}/></span>
+                              <span style={{display:'inline-flex',alignItems:'center',gap:4,flexShrink:0}}>{relChip('epic',e)}<IntakeBubble kind="epic" x={e} size={11} apply={f=>setEpics?.((p:any[])=>p.map(r=>r.id===e.id?{...r,...f}:r))}/><ReadinessPips kind="epic" x={e} apply={f=>setEpics?.((p:any[])=>p.map(r=>r.id===e.id?{...r,...f}:r))} size={11}/><JiraChip kind="epic" x={e} compact size={9}/><JiraChip link="jpd" kind="epic" x={e} compact size={9}/></span>
                             </div>
                           </div>
                         </div>
@@ -4432,9 +4432,9 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
                           <span style={{background:pc(item.priority).bg,color:'#fff',padding:'1px 5px',borderRadius:3,fontSize:9,fontWeight:700,flexShrink:0}}>{item.priority}</span>
                           <div style={{overflow:'hidden',flex:1,minWidth:0}}>
                             <div style={{fontSize:11,color:isViolation?'#E74C3C':'#C8C8D4',overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis'}}>{rt(item.request_type)} {item.name}{isViolation?' ⚠️':''}</div>
-                            <div style={{display:'flex',alignItems:'center',gap:5,fontSize:9,color:'#7A8FA6',whiteSpace:'nowrap' as const}}>
+                            <div data-row="" style={{display:'flex',alignItems:'center',gap:5,fontSize:9,color:'#7A8FA6',whiteSpace:'nowrap' as const}}>
                               <span style={{flex:1,minWidth:0,overflow:'hidden',textOverflow:'ellipsis'}}><span style={{fontFamily:'monospace'}}>{item.item_id}</span> <span style={{color:sc(item.status),fontWeight:700}}>● {item.status}</span></span>
-                              <span style={{display:'inline-flex',alignItems:'center',gap:4,flexShrink:0}}>{relChip('item',item)}<IntakeBubble kind="item" x={item} size={11} apply={f=>setItems((p:any[])=>p.map(r=>r.id===item.id?{...r,...f}:r))}/><ReadinessPips kind="item" x={item} apply={f=>setItems((p:any[])=>p.map(r=>r.id===item.id?{...r,...f}:r))} size={11}/><JiraChip kind="item" x={item} compact size={9}/></span>
+                              <span style={{display:'inline-flex',alignItems:'center',gap:4,flexShrink:0}}>{relChip('item',item)}<IntakeBubble kind="item" x={item} size={11} apply={f=>setItems((p:any[])=>p.map(r=>r.id===item.id?{...r,...f}:r))}/><ReadinessPips kind="item" x={item} apply={f=>setItems((p:any[])=>p.map(r=>r.id===item.id?{...r,...f}:r))} size={11}/><JiraChip kind="item" x={item} compact size={9}/><JiraChip link="jpd" kind="item" x={item} compact size={9}/></span>
                             </div>
                           </div>
                         </div>
