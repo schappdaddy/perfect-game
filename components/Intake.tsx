@@ -37,7 +37,7 @@ export function IntakeBubble({x,apply,size=11,showEmpty=true,maxName,kind='proje
   const c=st?.color||GREY
   const title=st?`Intake: ${st.name} (step ${idx+1} of ${list.length})`:'Intake: not set'
   return(
-    <span onClick={e=>e.stopPropagation()} onMouseDown={e=>e.stopPropagation()} style={{display:'inline-flex',flexShrink:0}}>
+    <span className={st?undefined:'pg-empty'} onClick={e=>e.stopPropagation()} onMouseDown={e=>e.stopPropagation()} style={{display:'inline-flex',flexShrink:0}}>
       <span title={title+(apply?'\nClick to update':'')} onClick={apply?(e=>setOpen((e.currentTarget as HTMLElement).getBoundingClientRect())):undefined}
         style={{display:'inline-flex',alignItems:'center',gap:4,height:size+3,padding:'0 6px 0 3px',borderRadius:(size+3)/2,boxSizing:'border-box' as const,
           border:`1px ${st?'solid':'dashed'} ${c}`,background:st?`${c}26`:'transparent',color:st?c:GREY,fontSize:size*0.78,fontWeight:800,lineHeight:1,whiteSpace:'nowrap' as const,cursor:apply?'pointer':'default'}}>

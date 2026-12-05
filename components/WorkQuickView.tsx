@@ -87,7 +87,7 @@ export default function WorkQuickView(p: Props) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
           <span style={{ fontSize: 9.5, fontWeight: 800, color: tag.c, letterSpacing: 1, flexShrink: 0 }}>{tag.t}</span>
           {kind === 'item' && x.item_id && <span style={{ fontSize: 11, color: '#7A8FA6', fontFamily: 'monospace', flexShrink: 0 }}>{x.item_id}</span>}
-          <JiraChip kind={kind === 'epic' ? 'epic' : 'item'} x={x} apply={apply} size={11} />
+          <JiraChip kind={kind === 'epic' ? 'epic' : 'item'} x={x} apply={apply} size={11} /><JiraChip link="jpd" kind={kind === 'epic' ? 'epic' : 'item'} x={x} apply={apply} size={11} />
           <IntakeBubble kind={kind} x={x} apply={apply} size={12} />
           <button onClick={p.onClose} title="Close (Esc)" style={{ marginLeft: 'auto', background: 'none', border: 'none', color: '#7A8FA6', fontSize: 18, cursor: 'pointer', lineHeight: 1 }}>✕</button>
         </div>

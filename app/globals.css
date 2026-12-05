@@ -19,6 +19,10 @@
   }
 }
 
+/* Empty "add" placeholders (＋ Jira, Intake, 📦 +, + Commit) stay quiet until you point at their row */
+.pg-empty { opacity: .4; transition: opacity .15s; }
+tr:hover .pg-empty, [data-row]:hover .pg-empty, .pg-empty:hover { opacity: 1; }
+
 body {
   background: var(--background);
   color: var(--foreground);
