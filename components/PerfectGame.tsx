@@ -3055,7 +3055,7 @@ const sorted=items.filter(i=>!isItemDone(i)).sort((a,b)=>{
                       name:<td style={{...TD,minWidth:240,paddingLeft:item.__indent?30:12,borderLeft:item.__indent?'2px solid rgba(224,123,42,0.35)':undefined}}>
                       <div style={{fontSize:12,color:'#F4F6F8',fontWeight:isSel?700:400,lineHeight:1.35,marginBottom:3,display:'flex',alignItems:'flex-start',gap:4}}>{rt(item.request_type)&&<span style={{flexShrink:0}}>{rt(item.request_type)}</span>}<span style={{minWidth:0}}><InlineText value={item.name} width={220} onSave={v=>v&&upd(item.id,'name',v)}>{item.name}</InlineText></span></div>
                       <div style={{display:'flex',alignItems:'center',gap:6,flexWrap:'wrap' as const}}>
-                        <ReadinessPips kind="item" x={item} apply={f=>setItems((p:any[])=>p.map(r=>r.id===item.id?{...r,...f}:r))} size={12}/><JiraChip kind="item" x={item} apply={f=>setItems((p:any[])=>p.map(r=>r.id===item.id?{...r,...f}:r))} size={10}/>
+                        <IntakeBubble kind="item" x={item} size={12} apply={f=>setItems((p:any[])=>p.map(r=>r.id===item.id?{...r,...f}:r))}/><ReadinessPips kind="item" x={item} apply={f=>setItems((p:any[])=>p.map(r=>r.id===item.id?{...r,...f}:r))} size={12}/><JiraChip kind="item" x={item} apply={f=>setItems((p:any[])=>p.map(r=>r.id===item.id?{...r,...f}:r))} size={10}/>
                         {item.start_date&&item.end_date
                           ?<span onClick={e=>{e.stopPropagation();uncommitBacklogItem(item)}} title={`Committed: ${item.start_date} → ${item.end_date} — click to uncommit`}
                               style={{background:'rgba(39,174,96,0.15)',color:'#27AE60',border:'1px solid rgba(39,174,96,0.4)',borderRadius:4,padding:'1px 6px',fontSize:9,fontWeight:700,flexShrink:0,cursor:'pointer'}}>
@@ -3151,7 +3151,8 @@ const sorted=items.filter(i=>!isItemDone(i)).sort((a,b)=>{
             <div style={{padding:'14px 16px',borderBottom:'1px solid #243447',display:'flex',alignItems:'center',gap:8,flexShrink:0}}>
               <div style={{flex:1}}>
                 <div style={{fontSize:10,color:'#7A8FA6',fontFamily:'monospace',display:'flex',alignItems:'center',gap:8}}>{selected.item_id}
-                  <JiraChip kind="item" x={selected} add size={10} apply={(f:any)=>{setItems((p:any[])=>p.map((r:any)=>r.id===selected.id?{...r,...f}:r));setSelected((sl:any)=>sl&&sl.id===selected.id?{...sl,...f}:sl)}}/></div>
+                  <JiraChip kind="item" x={selected} add size={10} apply={(f:any)=>{setItems((p:any[])=>p.map((r:any)=>r.id===selected.id?{...r,...f}:r));setSelected((sl:any)=>sl&&sl.id===selected.id?{...sl,...f}:sl)}}/>
+                  <IntakeBubble kind="item" x={selected} size={11} apply={(f:any)=>{setItems((p:any[])=>p.map((r:any)=>r.id===selected.id?{...r,...f}:r));setSelected((sl:any)=>sl&&sl.id===selected.id?{...sl,...f}:sl)}}/></div>
                 <div style={{fontSize:13,fontWeight:700,color:'#F4F6F8',marginTop:2,lineHeight:1.3}}>{selected.name}</div>
               </div>
               {hasViolation(selected)&&<span title="Outside initiative timeline" style={{fontSize:16}}>⚠️</span>}
@@ -4417,7 +4418,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
                             <div style={{fontSize:11,fontWeight:700,color:'#F4F6F8',overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis'}}><span style={{color:'#E07B2A'}}>◆</span> {e.name}</div>
                             <div style={{display:'flex',alignItems:'center',gap:5,fontSize:9,color:'#7A8FA6',whiteSpace:'nowrap' as const}}>
                               <span style={{flex:1,minWidth:0,overflow:'hidden',textOverflow:'ellipsis'}}>EPIC · {r.count} stor{r.count===1?'y':'ies'} · <span style={{color:sc(e.status),fontWeight:700}}>{e.status||'Backlog'}</span></span>
-                              <span style={{display:'inline-flex',alignItems:'center',gap:4,flexShrink:0}}>{relChip('epic',e)}<ReadinessPips kind="epic" x={e} apply={f=>setEpics?.((p:any[])=>p.map(r=>r.id===e.id?{...r,...f}:r))} size={11}/><JiraChip kind="epic" x={e} compact size={9}/></span>
+                              <span style={{display:'inline-flex',alignItems:'center',gap:4,flexShrink:0}}>{relChip('epic',e)}<IntakeBubble kind="epic" x={e} size={11} apply={f=>setEpics?.((p:any[])=>p.map(r=>r.id===e.id?{...r,...f}:r))}/><ReadinessPips kind="epic" x={e} apply={f=>setEpics?.((p:any[])=>p.map(r=>r.id===e.id?{...r,...f}:r))} size={11}/><JiraChip kind="epic" x={e} compact size={9}/></span>
                             </div>
                           </div>
                         </div>
@@ -4434,7 +4435,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
                             <div style={{fontSize:11,color:isViolation?'#E74C3C':'#C8C8D4',overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis'}}>{rt(item.request_type)} {item.name}{isViolation?' ⚠️':''}</div>
                             <div style={{display:'flex',alignItems:'center',gap:5,fontSize:9,color:'#7A8FA6',whiteSpace:'nowrap' as const}}>
                               <span style={{flex:1,minWidth:0,overflow:'hidden',textOverflow:'ellipsis'}}><span style={{fontFamily:'monospace'}}>{item.item_id}</span> <span style={{color:sc(item.status),fontWeight:700}}>● {item.status}</span></span>
-                              <span style={{display:'inline-flex',alignItems:'center',gap:4,flexShrink:0}}>{relChip('item',item)}<ReadinessPips kind="item" x={item} apply={f=>setItems((p:any[])=>p.map(r=>r.id===item.id?{...r,...f}:r))} size={11}/><JiraChip kind="item" x={item} compact size={9}/></span>
+                              <span style={{display:'inline-flex',alignItems:'center',gap:4,flexShrink:0}}>{relChip('item',item)}<IntakeBubble kind="item" x={item} size={11} apply={f=>setItems((p:any[])=>p.map(r=>r.id===item.id?{...r,...f}:r))}/><ReadinessPips kind="item" x={item} apply={f=>setItems((p:any[])=>p.map(r=>r.id===item.id?{...r,...f}:r))} size={11}/><JiraChip kind="item" x={item} compact size={9}/></span>
                             </div>
                           </div>
                         </div>
