@@ -1,4 +1,5 @@
 'use client'
+import { JiraChip } from './JiraLink'
 import { teamShort as tShortOf, teamColor, teamInk, useTeams, addTeam, updateTeam, deleteTeam, moveTeam, teamUsage, TEAM_COLORS_PICK, type Team } from './Teams'
 import { useState, useEffect, useRef, Fragment } from 'react'
 import { supabase } from '../lib/supabase'
@@ -1165,10 +1166,11 @@ export default function StrategyTab({releases=[],projects:mainProjects,setProjec
                 const done=PROJECT_TERMINAL.includes(p.status)
                 return(
                   <div key={ri} style={{display:'flex',height:r.h,position:'relative',zIndex:drag?.id===p.id?8:1}}>
-                    <div onClick={()=>setSelId(p.id)} style={{...cellLabel,padding:r.epicCount?'0 12px 0 6px':'0 12px',display:'flex',alignItems:'center',gap:6,cursor:'pointer',background:isSel?'#1E3048':'#0D1B2A',borderLeft:r.inGroup?`3px solid ${GROUP}`:undefined}}>
+                    <div data-row="" onClick={()=>setSelId(p.id)} style={{...cellLabel,padding:r.epicCount?'0 12px 0 6px':'0 12px',display:'flex',alignItems:'center',gap:6,cursor:'pointer',background:isSel?'#1E3048':'#0D1B2A',borderLeft:r.inGroup?`3px solid ${GROUP}`:undefined}}>
                       {r.epicCount>0&&<button onClick={e=>{e.stopPropagation();toggleLayer('pe:'+p.id)}} title={`${layerClosed('pe:'+p.id)?'Show':'Hide'} its ${r.epicCount} epic${r.epicCount!==1?'s':''}, stories and bugs`}
                         style={{...HDR_BTN,color:EPIC,fontSize:9}}>{layerClosed('pe:'+p.id)?'▸':'▾'}</button>}
                       <span style={{fontSize:11,color:done?'#7A8FA6':'#F4F6F8',fontWeight:isSel?700:400,overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis',flex:1,textDecoration:done?'line-through':'none'}}>{p.name}</span>
+                      <JiraChip kind="project" x={p} compact add size={9} apply={(f:any)=>setProjects((prev:any[])=>prev.map((x:any)=>x.id===p.id?{...x,...f}:x))}/><JiraChip link="jpd" kind="project" x={p} compact add size={9} apply={(f:any)=>setProjects((prev:any[])=>prev.map((x:any)=>x.id===p.id?{...x,...f}:x))}/>
                       {p.team&&<span style={{fontSize:9,color:'#7A8FA6'}}>{teamShort(p.team)}</span>}
                     </div>
                     <div onClick={e=>onRowClick(e,p)} style={{width:TW,position:'relative',cursor:p.start_date?'default':'copy'}}>

@@ -4400,11 +4400,12 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
                           <span onClick={()=>setQuickProject(group)} title="Click to edit this initiative" style={{fontSize:12,fontWeight:700,color:'#F4F6F8',overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis',minWidth:0,cursor:'pointer'}}>{group.name}{group.ongoing?' ∞':''}</span>
                           <span style={{fontSize:10,color:rc,fontWeight:700,flexShrink:0}}>{group.rag==='Green'?'🟢':group.rag==='Amber'?'🟡':group.rag==='Red'?'🔴':'⚪'}</span>
                           {group.violations.length>0&&<span style={{fontSize:9,color:'#E74C3C',flexShrink:0}}>⚠️</span>}
+                          <span data-row="" style={{marginLeft:'auto',display:'inline-flex',gap:3,flexShrink:0}}><JiraChip kind="project" x={group} compact add size={9} apply={(f:any)=>setProjects((p:any[])=>p.map((r:any)=>r.id===group.id?{...r,...f}:r))}/><JiraChip link="jpd" kind="project" x={group} compact add size={9} apply={(f:any)=>setProjects((p:any[])=>p.map((r:any)=>r.id===group.id?{...r,...f}:r))}/></span>
                         </div>
                         <div style={{display:'flex',alignItems:'center',gap:5,fontSize:9,color:'#7A8FA6',minWidth:0,overflow:'hidden',whiteSpace:'nowrap' as const}}>
                           <span title={`${childItems.length} committed · ${group.status}`} style={{flex:1,minWidth:0,overflow:'hidden',textOverflow:'ellipsis'}}>{childItems.length} committed · {group.status}</span>
                           <span style={{display:'inline-flex',alignItems:'center',gap:4,flexShrink:0}}>
-                            {relChip('project',group)}<IntakeBubble x={group} size={11} maxName={58} apply={f=>setProjects((p:any[])=>p.map(r=>r.id===group.id?{...r,...f}:r))}/><ReadinessPips kind="project" x={group} apply={f=>setProjects((p:any[])=>p.map(r=>r.id===group.id?{...r,...f}:r))} size={11}/><JiraChip kind="project" x={group} compact size={9}/><JiraChip link="jpd" kind="project" x={group} compact size={9}/>
+                            {relChip('project',group)}<IntakeBubble x={group} size={11} maxName={58} apply={f=>setProjects((p:any[])=>p.map(r=>r.id===group.id?{...r,...f}:r))}/><ReadinessPips kind="project" x={group} apply={f=>setProjects((p:any[])=>p.map(r=>r.id===group.id?{...r,...f}:r))} size={11}/>
                           </span>
                         </div>
                       </div>
@@ -4414,10 +4415,10 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
                         <div key={'ep'+e.id} title={`Epic: ${e.name}`} style={{height:ROW_H,borderBottom:'1px solid #243447',background:'rgba(224,123,42,0.06)',borderLeft:'3px solid #E07B2A',display:'flex',alignItems:'center',padding:'0 8px 0 14px',gap:6}}>
                           {r.count>0?<button onClick={()=>toggleEpic(e.id)} title={`${closed?'Show':'Hide'} its ${r.count} stor${r.count===1?'y':'ies'}`} style={{background:'none',border:'none',cursor:'pointer',color:'#E07B2A',fontSize:10,padding:'2px',width:14,flexShrink:0}}>{closed?'▶':'▼'}</button>:<span style={{width:14,flexShrink:0}}/>}
                           <div onClick={()=>setQuickWork({kind:'epic',id:e.id})} title="Click for quick edits to this epic" style={{overflow:'hidden',flex:1,minWidth:0,cursor:'pointer'}}>
-                            <div style={{fontSize:11,fontWeight:700,color:'#F4F6F8',overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis'}}><span style={{color:'#E07B2A'}}>◆</span> {e.name}</div>
+                            <div style={{display:'flex',alignItems:'center',gap:4,minWidth:0}}><div style={{fontSize:11,fontWeight:700,color:'#F4F6F8',overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis',minWidth:0,flex:1}}><span style={{color:'#E07B2A'}}>◆</span> {e.name}</div><span data-row="" style={{display:'inline-flex',gap:3,flexShrink:0}}><JiraChip kind="epic" x={e} compact add size={9} apply={(f:any)=>setEpics?.((p:any[])=>p.map((r:any)=>r.id===e.id?{...r,...f}:r))}/><JiraChip link="jpd" kind="epic" x={e} compact add size={9} apply={(f:any)=>setEpics?.((p:any[])=>p.map((r:any)=>r.id===e.id?{...r,...f}:r))}/></span></div>
                             <div data-row="" style={{display:'flex',alignItems:'center',gap:5,fontSize:9,color:'#7A8FA6',whiteSpace:'nowrap' as const}}>
                               <span style={{flex:1,minWidth:0,overflow:'hidden',textOverflow:'ellipsis'}}>EPIC · {r.count} stor{r.count===1?'y':'ies'} · <span style={{color:sc(e.status),fontWeight:700}}>{e.status||'Backlog'}</span></span>
-                              <span style={{display:'inline-flex',alignItems:'center',gap:4,flexShrink:0}}>{relChip('epic',e)}<IntakeBubble kind="epic" x={e} size={11} apply={f=>setEpics?.((p:any[])=>p.map(r=>r.id===e.id?{...r,...f}:r))}/><ReadinessPips kind="epic" x={e} apply={f=>setEpics?.((p:any[])=>p.map(r=>r.id===e.id?{...r,...f}:r))} size={11}/><JiraChip kind="epic" x={e} compact size={9}/><JiraChip link="jpd" kind="epic" x={e} compact size={9}/></span>
+                              <span style={{display:'inline-flex',alignItems:'center',gap:4,flexShrink:0}}>{relChip('epic',e)}<IntakeBubble kind="epic" x={e} size={11} apply={f=>setEpics?.((p:any[])=>p.map(r=>r.id===e.id?{...r,...f}:r))}/><ReadinessPips kind="epic" x={e} apply={f=>setEpics?.((p:any[])=>p.map(r=>r.id===e.id?{...r,...f}:r))} size={11}/></span>
                             </div>
                           </div>
                         </div>
@@ -4431,10 +4432,10 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
                           <div style={{width:1,height:20,background:'#243447',flexShrink:0}}/>
                           <span style={{background:pc(item.priority).bg,color:'#fff',padding:'1px 5px',borderRadius:3,fontSize:9,fontWeight:700,flexShrink:0}}>{item.priority}</span>
                           <div style={{overflow:'hidden',flex:1,minWidth:0}}>
-                            <div style={{fontSize:11,color:isViolation?'#E74C3C':'#C8C8D4',overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis'}}>{rt(item.request_type)} {item.name}{isViolation?' ⚠️':''}</div>
+                            <div style={{display:'flex',alignItems:'center',gap:4,minWidth:0}}><div style={{fontSize:11,color:isViolation?'#E74C3C':'#C8C8D4',overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis',minWidth:0,flex:1}}>{rt(item.request_type)} {item.name}{isViolation?' ⚠️':''}</div><span data-row="" style={{display:'inline-flex',gap:3,flexShrink:0}}><JiraChip kind="item" x={item} compact add size={9} apply={(f:any)=>setItems((p:any[])=>p.map((r:any)=>r.id===item.id?{...r,...f}:r))}/><JiraChip link="jpd" kind="item" x={item} compact add size={9} apply={(f:any)=>setItems((p:any[])=>p.map((r:any)=>r.id===item.id?{...r,...f}:r))}/></span></div>
                             <div data-row="" style={{display:'flex',alignItems:'center',gap:5,fontSize:9,color:'#7A8FA6',whiteSpace:'nowrap' as const}}>
                               <span style={{flex:1,minWidth:0,overflow:'hidden',textOverflow:'ellipsis'}}><span style={{fontFamily:'monospace'}}>{item.item_id}</span> <span style={{color:sc(item.status),fontWeight:700}}>● {item.status}</span></span>
-                              <span style={{display:'inline-flex',alignItems:'center',gap:4,flexShrink:0}}>{relChip('item',item)}<IntakeBubble kind="item" x={item} size={11} apply={f=>setItems((p:any[])=>p.map(r=>r.id===item.id?{...r,...f}:r))}/><ReadinessPips kind="item" x={item} apply={f=>setItems((p:any[])=>p.map(r=>r.id===item.id?{...r,...f}:r))} size={11}/><JiraChip kind="item" x={item} compact size={9}/><JiraChip link="jpd" kind="item" x={item} compact size={9}/></span>
+                              <span style={{display:'inline-flex',alignItems:'center',gap:4,flexShrink:0}}>{relChip('item',item)}<IntakeBubble kind="item" x={item} size={11} apply={f=>setItems((p:any[])=>p.map(r=>r.id===item.id?{...r,...f}:r))}/><ReadinessPips kind="item" x={item} apply={f=>setItems((p:any[])=>p.map(r=>r.id===item.id?{...r,...f}:r))} size={11}/></span>
                             </div>
                           </div>
                         </div>
@@ -4991,6 +4992,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
                 <input type="checkbox" checked={!!quickProject.ongoing} onChange={e=>updateQuickProject({ongoing:e.target.checked,...(e.target.checked?{end_date:null}:{})})}/>∞
               </label>
               <span style={{background:'#1E3048',border:'1px solid #243447',borderRadius:4,padding:'3px 8px',fontSize:10,color:'#7A8FA6'}}>Items: <span style={{color:'#F4F6F8',fontWeight:600}}>{committedN} committed / {pis.length}</span></span>
+              <JiraChip kind="project" x={quickProject} add size={10} apply={(f:any)=>{setProjects((p:any[])=>p.map((r:any)=>r.id===quickProject.id?{...r,...f}:r));setQuickProject((q:any)=>q&&{...q,...f})}}/><JiraChip link="jpd" kind="project" x={quickProject} add size={10} apply={(f:any)=>{setProjects((p:any[])=>p.map((r:any)=>r.id===quickProject.id?{...r,...f}:r));setQuickProject((q:any)=>q&&{...q,...f})}}/>
               {/* Group: initiatives that run together, shown together on the roadmap */}
               <input key={'grp-'+quickProject.id} list="pg-groups" defaultValue={quickProject.group_name||''} placeholder="Group…" title="Group: initiatives that run together are shown together on the roadmap. Pick one or type a new name; clear it to ungroup."
                 onBlur={e=>{const v=e.target.value.trim()||null;if(v!==(quickProject.group_name||null))updateQuickProject({group_name:v})}} onKeyDown={e=>{if(e.key==='Enter')(e.target as HTMLInputElement).blur()}}
@@ -6211,6 +6213,7 @@ function Desk({items,setItems,projects,setProjects,milestones,setMilestones,task
                 <input type="checkbox" checked={!!projView.ongoing} onChange={e=>updateProj({ongoing:e.target.checked,...(e.target.checked?{end_date:null}:{})})}/>∞
               </label>
               <span style={{background:'#1E3048',border:'1px solid #243447',borderRadius:4,padding:'3px 8px',fontSize:10,color:'#7A8FA6'}}>Items: <span style={{color:'#F4F6F8',fontWeight:600}}>{committed.length} committed / {pis.length}</span></span>
+              <JiraChip kind="project" x={projView} add size={10} apply={(f:any)=>{setProjects((p:any[])=>p.map((r:any)=>r.id===projView.id?{...r,...f}:r));setProjView((q:any)=>q&&{...q,...f})}}/><JiraChip link="jpd" kind="project" x={projView} add size={10} apply={(f:any)=>{setProjects((p:any[])=>p.map((r:any)=>r.id===projView.id?{...r,...f}:r));setProjView((q:any)=>q&&{...q,...f})}}/>
             </div>
             {projView.description&&<div style={{fontSize:12,color:'#B8C4D0',lineHeight:1.5,marginBottom:12}}>{projView.description}</div>}
             <div style={{marginBottom:12}}>
