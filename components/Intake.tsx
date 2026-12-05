@@ -26,7 +26,10 @@ export function useIntakeStages(){
 }
 export const intakeStageOf=(p:any,list:any[])=>list.find(s=>s.id===p?.intake_stage_id)||null
 
-export function IntakeBubble({x,apply,size=11,showEmpty=true,maxName}:{x:any,apply?:(fields:any)=>void,size?:number,showEmpty?:boolean,maxName?:number}){
+// kind: what x is: an initiative ('project', the default), an epic, or a story or bug ('item')
+export type IntakeKind='project'|'epic'|'item'
+const INTAKE_TABLE:Record<IntakeKind,string>={project:'projects',epic:'epics',item:'items'}
+export function IntakeBubble({x,apply,size=11,showEmpty=true,maxName,kind='project'}:{x:any,apply?:(fields:any)=>void,size?:number,showEmpty?:boolean,maxName?:number,kind?:IntakeKind}){
   const list=useIntakeStages()
   const [open,setOpen]=useState<DOMRect|null>(null)
   const st=intakeStageOf(x,list),idx=st?list.indexOf(st):-1
@@ -44,27 +47,27 @@ export function IntakeBubble({x,apply,size=11,showEmpty=true,maxName}:{x:any,app
         </span>
         <span style={{maxWidth:maxName,overflow:'hidden',textOverflow:'ellipsis'}}>{st?st.name:'Intake'}</span>
       </span>
-      {open&&apply&&typeof document!=='undefined'&&createPortal(<IntakePopover x={x} rect={open} apply={apply} onClose={()=>setOpen(null)}/>,document.body)}
+      {open&&apply&&typeof document!=='undefined'&&createPortal(<IntakePopover kind={kind} x={x} rect={open} apply={apply} onClose={()=>setOpen(null)}/>,document.body)}
     </span>
   )
 }
 
 const fmtWhen=(iso:string)=>new Date(iso).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})
 
-function IntakePopover({x,rect,apply,onClose}:{x:any,rect:DOMRect,apply:(f:any)=>void,onClose:()=>void}){
+function IntakePopover({x,rect,apply,onClose,kind='project'}:{x:any,rect:DOMRect,apply:(f:any)=>void,onClose:()=>void,kind?:IntakeKind}){
   const list=useIntakeStages()
   const [manage,setManage]=useState(false)
   const [hist,setHist]=useState<any[]|null>(null)
   const [busy,setBusy]=useState(false)
-  useEffect(()=>{supabase.from('readiness_log').select('*').eq('entity_type','project').eq('entity_id',x.id).eq('gate','intake').order('created_at',{ascending:false}).limit(15).then(({data})=>setHist(data||[]))},[x.id])
+  useEffect(()=>{supabase.from('readiness_log').select('*').eq('entity_type',kind).eq('entity_id',x.id).eq('gate','intake').order('created_at',{ascending:false}).limit(15).then(({data})=>setHist(data||[]))},[x.id])
   useEffect(()=>{const k=(e:KeyboardEvent)=>{if(e.key==='Escape')onClose()};window.addEventListener('keydown',k);return()=>window.removeEventListener('keydown',k)},[onClose])
   async function pick(id:string|null){
     if(id===(x.intake_stage_id||null)){onClose();return}
     const from=intakeStageOf(x,list)?.name||null,to=list.find(s=>s.id===id)?.name||null
     setBusy(true);apply({intake_stage_id:id})
-    const{error}=await supabase.from('projects').update({intake_stage_id:id}).eq('id',x.id)
+    const{error}=await supabase.from(INTAKE_TABLE[kind]).update({intake_stage_id:id}).eq('id',x.id)
     if(error){apply({intake_stage_id:x.intake_stage_id??null});setBusy(false);alert('Failed to save: '+error.message);return}
-    await supabase.from('readiness_log').insert({entity_type:'project',entity_id:x.id,entity_name:x.name,gate:'intake',from_status:from,to_status:to})
+    await supabase.from('readiness_log').insert({entity_type:kind,entity_id:x.id,entity_name:x.name,gate:'intake',from_status:from,to_status:to})
     setBusy(false);onClose()
   }
   const W=300,left=Math.min(Math.max(8,rect.left-W/2),window.innerWidth-W-8),below=rect.bottom+6+380<window.innerHeight

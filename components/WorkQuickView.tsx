@@ -5,6 +5,7 @@ import { STATUS_COLOR, SEVERITIES, isBug, isClosedStatus } from './WorkTypes'
 import { ReleaseSelect, QuarterSelect, releaseEndFields } from './Releases'
 import { setEpicRelease } from './BacklogEpics'
 import { JiraChip } from './JiraLink'
+import { IntakeBubble } from './Intake'
 
 // ── Quick view for an epic, story or bug ─────────────────────────────────────
 // The same kind of pop-up as an initiative's quick view on the Roadmap: change status,
@@ -87,6 +88,7 @@ export default function WorkQuickView(p: Props) {
           <span style={{ fontSize: 9.5, fontWeight: 800, color: tag.c, letterSpacing: 1, flexShrink: 0 }}>{tag.t}</span>
           {kind === 'item' && x.item_id && <span style={{ fontSize: 11, color: '#7A8FA6', fontFamily: 'monospace', flexShrink: 0 }}>{x.item_id}</span>}
           <JiraChip kind={kind === 'epic' ? 'epic' : 'item'} x={x} apply={apply} size={11} />
+          <IntakeBubble kind={kind} x={x} apply={apply} size={12} />
           <button onClick={p.onClose} title="Close (Esc)" style={{ marginLeft: 'auto', background: 'none', border: 'none', color: '#7A8FA6', fontSize: 18, cursor: 'pointer', lineHeight: 1 }}>✕</button>
         </div>
         <input value={name} onChange={e => setName(e.target.value)} onBlur={() => { const v = name.trim(); if (v && v !== x.name) save({ name: v }); else setName(x.name) }}

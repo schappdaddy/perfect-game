@@ -9,6 +9,7 @@ import { ReleaseSelect, QuarterSelect, releaseText, fmtMonthKey, releaseOptions,
 import { InlineSelect, InlineText, InlineDate } from './InlineEdit'
 import { WORK_TYPE_KEYS, WT_LABEL, WorkTag, isWorkType, workTypeOfProject } from './WorkTypes'
 import { ReadinessPips } from './Readiness'
+import { IntakeBubble } from './Intake'
 import { JiraChip } from './JiraLink'
 
 // Epics in the Backlog: an epic row that sits in the same table as stories (styled apart),
@@ -106,7 +107,7 @@ export function EpicRow({colOrder=BACKLOG_COLS.map(c=>c[0]),tagProps={},epic,pro
         name:<td style={{...TD,minWidth:240}}>
         <div style={{fontSize:12.5,fontWeight:800,color:'#F4F6F8',lineHeight:1.35}}><InlineText value={epic.name} width={230} onSave={v=>v&&upd({name:v})}>{epic.name}</InlineText></div>
         <div style={{display:'flex',alignItems:'center',gap:5,marginTop:3}}>
-          {setEpics&&<ReadinessPips kind="epic" x={epic} apply={(f:any)=>setEpics((p:any[])=>p.map(r=>r.id===epic.id?{...r,...f}:r))} size={12}/>}{setEpics&&<JiraChip kind="epic" x={epic} apply={(f:any)=>setEpics((p:any[])=>p.map(r=>r.id===epic.id?{...r,...f}:r))} size={10}/>}</div>
+          {setEpics&&<IntakeBubble kind="epic" x={epic} size={12} apply={(f:any)=>setEpics((p:any[])=>p.map(r=>r.id===epic.id?{...r,...f}:r))}/>}{setEpics&&<ReadinessPips kind="epic" x={epic} apply={(f:any)=>setEpics((p:any[])=>p.map(r=>r.id===epic.id?{...r,...f}:r))} size={12}/>}{setEpics&&<JiraChip kind="epic" x={epic} apply={(f:any)=>setEpics((p:any[])=>p.map(r=>r.id===epic.id?{...r,...f}:r))} size={10}/>}</div>
         <div style={{display:'flex',alignItems:'center',gap:6,marginTop:4}}>
           <div style={{width:90,height:4,borderRadius:2,background:'#243447',overflow:'hidden'}}><div style={{width:pct+'%',height:'100%',background:pct===100?'#27AE60':EPIC}}/></div>
           <span style={{fontSize:10,color:'#7A8FA6'}}>{done}/{its.length} stories done</span>
@@ -220,7 +221,8 @@ export function EpicPanel({epic,projects,items,setItems,setEpics,statusOpts,prio
       <div style={{padding:'14px 16px',borderBottom:'1px solid #243447',borderTop:`3px solid ${EPIC}`,display:'flex',alignItems:'center',gap:8}}>
         <div style={{flex:1}}>
           <div style={{fontSize:10,color:EPIC,fontWeight:800,letterSpacing:1,display:'flex',alignItems:'center',gap:8}}>◆ EPIC
-            <JiraChip kind="epic" x={epic} add size={10} apply={(f:any)=>setEpics((p:any[])=>p.map((r:any)=>r.id===epic.id?{...r,...f}:r))}/></div>
+            <JiraChip kind="epic" x={epic} add size={10} apply={(f:any)=>setEpics((p:any[])=>p.map((r:any)=>r.id===epic.id?{...r,...f}:r))}/>
+            <IntakeBubble kind="epic" x={epic} size={11} apply={(f:any)=>setEpics((p:any[])=>p.map((r:any)=>r.id===epic.id?{...r,...f}:r))}/></div>
           <div style={{fontSize:13,fontWeight:700,color:'#F4F6F8',marginTop:2,lineHeight:1.3}}>{epic.name}</div>
         </div>
         <button onClick={onClose} style={{background:'none',border:'none',cursor:'pointer',fontSize:20,color:'#7A8FA6'}}>×</button>
