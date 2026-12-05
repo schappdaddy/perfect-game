@@ -8,10 +8,11 @@ import { EpicsSection } from './Epics'
 import { DependencyLayer, DepHandle, createDependency, deleteDependency, depKey } from './DependencyLayer'
 import { InlineSelect, InlineText, InlineDate, InlineEditStyles } from './InlineEdit'
 import { MilestoneTypeSelect } from './MilestoneTypes'
-import { JiraChip, jiraKeyOf } from './JiraLink'
+import { JiraChip } from './JiraLink'
 import { BACKLOG_COLS, useBacklogColumns, inColumnOrder } from './BacklogColumns'
 import { TagEditor, TagChips, useTags } from './Tags'
-import { IntakeBubble } from './Intake'
+import { IntakeBubble, useIntakeStages } from './Intake'
+import { parseSearch, matchSearch, SEARCH_FIELDS } from './PowerSearch'
 import { WORK_TYPE_KEYS, WT_LABEL, WT_COLOR, WorkTag, isWorkType, workTypeOfProject, capacityShare, REQUEST_TYPES, isBug, SEVERITIES, sevOf, BugTag, CLOSED_STATUSES, isClosed, INITIATIVE_STATUSES, EPIC_STATUSES, STORY_STATUSES, STATUS_COLOR } from './WorkTypes'
 import { QuarterPlanner, ReleaseCalendar, ReleaseSelect, QuarterSelect, ReleasesManager, releaseOptions, releaseOf, releaseText, fmtMonthKey, LOCK_CLR, releaseEndFields } from './Releases'
 import { EpicRow, EpicPanel, epicProject, epicWorkType, convertStoryToEpic, convertEpicToStory, setEpicRelease } from './BacklogEpics'
@@ -2148,15 +2149,11 @@ function Backlog({mode='list',items,setItems,projects,setProjects,space,ccrs=[],
   const [fef,setFef]=useState('All')
   const [fsev,setFsev]=useState('All') // bug severity filter
   const [srch,setSrch]=useState('')
-  // Search matches the name, the internal ID or the Jira key, as you type. Keys match with or
-  // without the dash ("rtl12" finds RTL-123).
-  const srchQ=srch.trim().toLowerCase(),srchQn=srchQ.replace(/[^a-z0-9]/g,'')
-  const srchMatch=(x:any)=>{
-    if(!srchQ)return true
-    if(x.name?.toLowerCase().includes(srchQ)||String(x.item_id||'').toLowerCase().includes(srchQ))return true
-    const k=String(jiraKeyOf(x)||'').toLowerCase()
-    return !!k&&(k.includes(srchQ)||(!!srchQn&&k.replace(/[^a-z0-9]/g,'').includes(srchQn)))
-  }
+  // Power search (see PowerSearch): words match any column, field:value one column, -term excludes
+  const intakeStages=useIntakeStages()
+  const srchTerms=parseSearch(srch)
+  const srchCtx={epics:epics as any[],projects,intakeStages}
+  const srchMatch=(x:any,kind:'item'|'epic'='item')=>matchSearch(x,kind,srchTerms,srchCtx)
   const [sf,setSf]=useState(false)
   const [sortCol,setSortCol]=useState('priority')
   const [sortDir,setSortDir]=useState<'asc'|'desc'>('asc')
@@ -2542,7 +2539,7 @@ const sorted=items.filter(i=>!isItemDone(i)).sort((a,b)=>{
       &&(frl==='All'||(frl==='__none'?!e.release_month:e.release_month===frl))
       &&(fpp==='All'||epicProjName(e)===fpp)&&(fep==='All'||fep===e.id)
       &&tagMatch(e.tags,projects.find((p:any)=>p.id===e.project_id))
-      &&srchMatch(e))
+      &&srchMatch(e,'epic'))
       .sort(epicRankSort)
   const visibleEpics=seg==='all'?preSegEpics:preSegEpics.filter(e=>epicWorkType(e,projects)===seg)
   // Tab counts: open stories and open epics in the current filters (done stories don't count)
@@ -2904,7 +2901,9 @@ const sorted=items.filter(i=>!isItemDone(i)).sort((a,b)=>{
       </div>
       {!planning&&<div style={{display:'flex',flexDirection:'column',gap:6,padding:'8px 20px',borderBottom:'1px solid #243447',background:'#162436'}}>
       <div style={{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center'}}>
-        <input type="search" placeholder="Search name or Jira key…" value={srch} onChange={e=>setSrch(e.target.value)} onKeyDown={e=>{if(e.key==='Escape')setSrch('')}} title="Filters as you type: name, ID or Jira key (e.g. RTL-123)" style={{...sel,width:200}}/>
+        <input type="search" placeholder="Search everything… (e.g. intake:delivery)" value={srch} onChange={e=>setSrch(e.target.value)} onKeyDown={e=>{if(e.key==='Escape')setSrch('')}}
+          title={`Filters as you type. Words match any column; every word must match.\nOne column: field:value, e.g. status:ready  intake:delivery  release:jan  team:cx  type:bug  initiative:"hoka loyalty"\nExclude: -status:done\n\nFields: ${SEARCH_FIELDS.map(f=>`${f.names[0]} (${f.label})`).join(', ')}`}
+          style={{...sel,width:250}}/>
         <select value={ft} onChange={e=>setFt(e.target.value)} style={{...sel,maxWidth:150}}><option value="All">All Teams</option>{TEAMS.map(t=><option key={t}>{t}</option>)}</select>
         <select value={fp} onChange={e=>setFp(e.target.value)} style={sel}><option value="All">All Priorities</option>{PRIORITIES.map(p=><option key={p}>{p}</option>)}</select>
         <select value={fst} onChange={e=>setFst(e.target.value)} style={{...sel,maxWidth:150}}><option value="All">All Statuses</option>{statusOpts.filter(s=>!ITEM_TERMINAL.includes(s)).map(s=><option key={s}>{s}</option>)}</select>
