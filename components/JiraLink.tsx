@@ -58,12 +58,22 @@ export function JiraChip({kind,x,apply,size=11,add=false,compact=false,link='jir
   if(!set&&!(add&&apply))return null
   const pop=open&&apply&&typeof document!=='undefined'&&createPortal(<JiraPopover kind={kind} link={link} x={x} rect={open} apply={apply} onClose={()=>setOpen(null)}/>,document.body)
   const edit=(e:any)=>{e.preventDefault();e.stopPropagation();setOpen((e.currentTarget as HTMLElement).getBoundingClientRect())}
-  // Compact: just the ◆ mark (the key is in its tooltip); for tight rows
-  if(compact&&set)return(
-    <span onClick={e=>e.stopPropagation()} onMouseDown={e=>e.stopPropagation()} style={{display:'inline-flex',flexShrink:0}}>
-      {href?<a href={href} target="_blank" rel="noreferrer" title={`${key||L.name}: open in ${L.long}\n${href}`} style={{color:BLUE,fontSize:size,fontWeight:800,textDecoration:'none',border:`1px solid ${BLUE}66`,background:`${BLUE}1A`,borderRadius:4,padding:'0 4px',lineHeight:1.3}}>{L.mark}</a>
-        :<span title={key||L.name} style={{color:BLUE,fontSize:size,fontWeight:800,border:`1px solid ${BLUE}66`,borderRadius:4,padding:'0 4px',lineHeight:1.3}}>{L.mark}</span>}
-    </span>)
+  // Compact, for tight rows: the mark and key (click opens it; ✎ changes it), or a small faded ＋ to add one
+  if(compact){
+    if(!set)return(
+      <span onClick={e=>e.stopPropagation()} onMouseDown={e=>e.stopPropagation()} style={{display:'inline-flex',flexShrink:0}}>
+        <button className="pg-empty" onClick={edit} title={`Link this to ${L.long}`} style={{background:'none',border:`1px dashed ${BLUE}66`,borderRadius:4,color:BLUE,fontSize:size,fontWeight:700,padding:'0 4px',cursor:'pointer',lineHeight:1.3}}>{L.mark}＋</button>
+        {pop}
+      </span>)
+    return(
+      <span onClick={e=>e.stopPropagation()} onMouseDown={e=>e.stopPropagation()}
+        style={{display:'inline-flex',alignItems:'center',flexShrink:0,border:`1px solid ${BLUE}66`,background:`${BLUE}1A`,borderRadius:4,fontSize:size,lineHeight:1.3,whiteSpace:'nowrap' as const}}>
+        {href?<a href={href} target="_blank" rel="noreferrer" title={`${key||L.name}: open in ${L.long}\n${href}`} style={{color:BLUE,fontWeight:800,textDecoration:'none',padding:'0 4px'}}>{L.mark} {key||L.name}</a>
+          :<span title={key||L.name} onClick={apply?edit:undefined} style={{color:BLUE,fontWeight:800,padding:'0 4px',cursor:apply?'pointer':'default'}}>{L.mark} {key||L.name}</span>}
+        {apply&&<button onClick={edit} title={`Change the ${L.name} link`} style={{background:'none',border:'none',borderLeft:`1px solid ${BLUE}44`,color:BLUE,fontSize:size-1,padding:'0 3px',cursor:'pointer',opacity:0.8,lineHeight:1.3}}>✎</button>}
+        {pop}
+      </span>)
+  }
   if(!set)return(
     <span onClick={e=>e.stopPropagation()} onMouseDown={e=>e.stopPropagation()} style={{display:'inline-flex',flexShrink:0}}>
       <button className="pg-empty" onClick={edit} title={`Link this to ${L.long}`} style={{background:'none',border:`1px dashed ${BLUE}66`,borderRadius:4,color:BLUE,fontSize:size,fontWeight:700,padding:'1px 6px',cursor:'pointer',lineHeight:1.3}}>＋ {L.name}</button>
