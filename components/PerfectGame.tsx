@@ -3652,9 +3652,9 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
     if(gi>0&&prev.group_name===gn&&(grouping==='none'||bandOf(prev)===bandOf(group)))return null
     const members=groups.filter((x:any)=>x.group_name===gn&&(grouping==='none'||bandOf(x)===bandOf(group)))
     if(side==='label')return(
-      <div key={'gh-'+group.id} title={`${gn}: ${members.map((m:any)=>m.name).join(', ')}. These run together.`}
+      <div key={'gh-'+group.id} title={`${gn}: ${members.map((m:any)=>m.name).join(', ')}. Same initiative.`}
         style={{height:GROUP_H,boxSizing:'border-box' as const,display:'flex',alignItems:'center',gap:6,padding:'0 10px 0 14px',borderBottom:'1px solid #243447',borderLeft:'3px solid #C8973A',background:'rgba(200,151,58,0.06)'}}>
-        <span style={{fontSize:10.5,fontWeight:700,fontStyle:'italic',color:'#C8973A',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap' as const}}>{gn} · runs together</span>
+        <span style={{fontSize:10.5,fontWeight:700,fontStyle:'italic',color:'#C8973A',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap' as const}}>{gn} · Same Initiative</span>
         <span style={{fontSize:9.5,color:'#7A8FA6',flexShrink:0}}>{members.length}</span>
       </div>)
     const xs=members.filter((m:any)=>m.bar_start).map((m:any)=>({a:pct(m.bar_start),b:m.ongoing||!m.bar_end?TOTAL_W:pct(m.bar_end)}))
@@ -4994,7 +4994,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
               <span style={{background:'#1E3048',border:'1px solid #243447',borderRadius:4,padding:'3px 8px',fontSize:10,color:'#7A8FA6'}}>Items: <span style={{color:'#F4F6F8',fontWeight:600}}>{committedN} committed / {pis.length}</span></span>
               <JiraChip kind="project" x={quickProject} add size={10} apply={(f:any)=>{setProjects((p:any[])=>p.map((r:any)=>r.id===quickProject.id?{...r,...f}:r));setQuickProject((q:any)=>q&&{...q,...f})}}/><JiraChip link="jpd" kind="project" x={quickProject} add size={10} apply={(f:any)=>{setProjects((p:any[])=>p.map((r:any)=>r.id===quickProject.id?{...r,...f}:r));setQuickProject((q:any)=>q&&{...q,...f})}}/>
               {/* Group: initiatives that run together, shown together on the roadmap */}
-              <input key={'grp-'+quickProject.id} list="pg-groups" defaultValue={quickProject.group_name||''} placeholder="Group…" title="Group: initiatives that run together are shown together on the roadmap. Pick one or type a new name; clear it to ungroup."
+              <input key={'grp-'+quickProject.id} list="pg-groups" defaultValue={quickProject.group_name||''} placeholder="Group…" title="Group: initiatives that are part of the same initiative are shown together on the roadmap. Pick one or type a new name; clear it to ungroup."
                 onBlur={e=>{const v=e.target.value.trim()||null;if(v!==(quickProject.group_name||null))updateQuickProject({group_name:v})}} onKeyDown={e=>{if(e.key==='Enter')(e.target as HTMLInputElement).blur()}}
                 style={{background:'#1E3048',border:'1px solid '+(quickProject.group_name?'#C8973A':'#243447'),borderRadius:4,color:quickProject.group_name?'#C8973A':'#F4F6F8',fontSize:10,fontWeight:600,padding:'3px 6px',width:130}}/>
               <datalist id="pg-groups">{[...new Set(projects.map((p:any)=>p.group_name).filter(Boolean))].sort().map((g:any)=><option key={g} value={g}/>)}</datalist>

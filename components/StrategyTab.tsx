@@ -1101,8 +1101,8 @@ export default function StrategyTab({releases=[],projects:mainProjects,setProjec
                   return(
                     <div key={ri} style={{display:'flex',height:r.h,position:'relative',zIndex:1}}>
                       <div style={{...cellLabel,padding:'0 12px 0 8px',display:'flex',alignItems:'flex-end',gap:5,borderLeft:`3px solid ${GROUP}`}}>
-                        <span title={`${r.name}: these run at the same time`} style={{...CLIP,fontSize:9.5,fontWeight:800,color:GROUP,letterSpacing:0.5}}>{r.name.toUpperCase()}</span>
-                        <span style={{fontSize:9,color:'#7A8FA6',flexShrink:0}}>· {r.members.length} together</span>
+                        <span title={`${r.name}: same initiative`} style={{...CLIP,fontSize:9.5,fontWeight:800,color:GROUP,letterSpacing:0.5}}>{r.name.toUpperCase()}</span>
+                        <span style={{fontSize:9,color:'#7A8FA6',flexShrink:0}}>· Same Initiative · {r.members.length}</span>
                       </div>
                       <div style={{width:TW,position:'relative'}}>
                         {gx0!=null&&<div title={`${r.name}: ${r.members.map((m:any)=>m.name).join(', ')}`}
@@ -1226,7 +1226,7 @@ export default function StrategyTab({releases=[],projects:mainProjects,setProjec
             {view.showStories&&<Legend swatch={{background:STORY,opacity:0.75,height:6,borderRadius:3}} label="Story"/>}
             {view.showStories&&<Legend swatch={{background:BUG,opacity:0.75,height:6,borderRadius:3}} label="Bug"/>}
             {view.showStories&&<Legend swatch={{border:`1px dashed ${STORY}`,height:6,borderRadius:3}} label="Story by release month (no dates)"/>}
-            <Legend swatch={{borderTop:`2px solid ${GROUP}`,borderLeft:`2px solid ${GROUP}`,borderRight:`2px solid ${GROUP}`,height:6}} label="Group: runs at the same time"/>
+            <Legend swatch={{borderTop:`2px solid ${GROUP}`,borderLeft:`2px solid ${GROUP}`,borderRight:`2px solid ${GROUP}`,height:6}} label="Group: same initiative"/>
             <Legend swatch={{background:'rgba(255,255,255,0.12)'}} label={`Code freeze (${freeze.map(m=>MONTHS[m-1]).join(', ')||'none'})`}/>
             {view.showLock&&<Legend swatch={{width:0,height:12,borderLeft:`2px dashed ${LOCK_CLR}`,borderRadius:0}} label="Release scope lock (bar ends snap to it)"/>}
             <Legend swatch={{width:3,height:12,background:'#B07CE0',borderRadius:0,boxShadow:'0 0 4px #B07CE0'}} label="Key date"/>
@@ -1315,7 +1315,7 @@ function GroupField({p,groups,projects,updProject}:any){
   const others=p.group_name?projects.filter((x:any)=>x.id!==p.id&&x.group_name===p.group_name):[]
   return(
     <div style={SECTION}>
-      <div style={H}>GROUP · RUNS AT THE SAME TIME AS</div>
+      <div style={H}>GROUP · SAME INITIATIVE AS</div>
       <div style={{display:'flex',gap:6}}>
         <input list="strategy-groups" value={text} placeholder="No group. Type or pick a name…" onChange={e=>setText(e.target.value)} onBlur={save}
           onKeyDown={e=>{if(e.key==='Enter')(e.target as HTMLInputElement).blur()}} style={{...INPUT,flex:1}}/>
