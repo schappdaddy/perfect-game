@@ -190,7 +190,7 @@ function drawSlide(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,de
     const legend:[string,any][]=[['Consumer Experience',{fill:{color:NAVY},line:{color:NAVY}}],['Operational Efficiency',{fill:{color:STEEL},line:{color:STEEL}}],
       ['Proposed, not yet planned (labelled PROPOSED)',{fill:{color:PROPOSED_FILL},line:{color:ORANGE,width:1}}],
       [`Code freeze${freeze.length?' ('+[...freeze].sort((a,b)=>((a+8)%12)-((b+8)%12)).map(m=>MONTHS[m-1]).join(', ')+')':''}`,{fill:{color:FREEZE},line:{color:'C9CDD3',width:0.5}}]]
-    if(hasGroups)legend.push(['Group: runs together',{fill:{type:'none'},line:{color:GROUP,width:1.5}}])
+    if(hasGroups)legend.push(['Group: same initiative',{fill:{type:'none'},line:{color:GROUP,width:1.5}}])
     if(anyLate)legend.push(['Starts before what it waits on',{fill:{type:'none'},line:{color:BAD,width:1.5}}])
     const LGX=7.15,LGW=5.8,perRow=2,lh=0.28
     legend.forEach(([t,st],i)=>{
@@ -260,7 +260,7 @@ function drawSlide(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,de
       }
       if(r.kind==='group'){
         // The group's name, and a bracket over its members' span
-        const gf=Math.max(7,labelFs*0.9),gt=clip(`${r.text} · runs together`,LW-0.22,gf*1.08)
+        const gf=Math.max(7,labelFs*0.9),gt=clip(`${r.text} · Same Initiative`,LW-0.22,gf*1.08)
         slide.addText(gt,{x:LX+0.12,y,w:LW-0.12,h:rowH,color:'9A6B12',bold:true,italic:true,fontSize:gf,valign:'middle',margin:[0,4,0,4]})
         const xs=r.members!.filter(m=>m.start_date).map(m=>({a:xStart(m.start_date),b:m.ongoing||!m.end_date?xAt(endAbs+1):xEnd(m.end_date)}))
         if(xs.length){
