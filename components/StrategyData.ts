@@ -23,9 +23,9 @@ export function strategyProjects(strategy:any,projects:any[],strategyItems:any[]
   const mainState=(p:any)=>p?.planning_state==='proposed'?'proposed':'planned'
   return projects.filter(p=>(p.space||'work')==='work').map(p=>{
     const r=sRows.find(x=>x.item_id===p.id)
-    if(r&&useMain)return{...p,track_id:r.track_id,planning_state:mainState(p),group_name:r.group_name||null,__row:null}
+    if(r&&useMain)return{...p,track_id:r.track_id,planning_state:mainState(p),group_name:p.group_name||null,__row:null}
     return r?{...p,track_id:r.track_id,start_date:r.start_date,end_date:r.end_date,planning_state:r.planning_state||mainState(p),team:r.team??p.team,group_name:r.group_name||null,__row:r}
-      :{...p,track_id:null,planning_state:mainState(p),group_name:null,__row:null}
+      :{...p,track_id:null,planning_state:mainState(p),group_name:useMain?(p.group_name||null):null,__row:null}
   })
 }
 

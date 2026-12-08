@@ -63,9 +63,9 @@ function drawSlide(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,de
   const sRows=(strategyItems as any[]).filter(r=>r.strategy_id===strategy.id&&r.item_type==='project')
   const live=(projects as any[]).filter(p=>(p.space||'work')==='work').map(p=>{
     const r=sRows.find(x=>x.item_id===p.id)
-    if(r&&useMain)return{...p,track_id:r.track_id,planning_state:p.planning_state==='proposed'?'proposed':'planned',group_name:r.group_name||null}
+    if(r&&useMain)return{...p,track_id:r.track_id,planning_state:p.planning_state==='proposed'?'proposed':'planned',group_name:p.group_name||null}
     return r?{...p,track_id:r.track_id,start_date:r.start_date,end_date:r.end_date,planning_state:r.planning_state||(p.planning_state==='proposed'?'proposed':'planned'),team:r.team??p.team,group_name:r.group_name||null}
-      :{...p,track_id:null,planning_state:p.planning_state==='proposed'?'proposed':'planned'}
+      :{...p,track_id:null,planning_state:p.planning_state==='proposed'?'proposed':'planned',group_name:useMain?(p.group_name||null):null}
   })
   const rosterOfP=(pid:string)=>{const row=sRows.find(x=>x.item_id===pid)
     return !useMain&&row?.roster_custom?(strategyRoles as any[]).filter(x=>x.strategy_id===strategy.id&&x.project_id===pid):(projectRoles as any[]).filter(x=>x.project_id===pid)}
