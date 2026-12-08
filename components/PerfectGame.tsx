@@ -925,6 +925,22 @@ function AssignPicker({available,onAdd}:any){
     </div>
   )
 }
+// Planned or proposed: a proposed initiative is an idea not yet agreed. Shown as a dashed orange bar
+// on the roadmap and labelled PROPOSED in the decks.
+const PROPOSED_C='#E07B2A'
+const isProposed=(p:any)=>p?.planning_state==='proposed'
+function PlanStateToggle({p,onChange,size=10}:{p:any,onChange:(fields:any)=>void,size?:number}){
+  const cur=isProposed(p)?'proposed':'planned'
+  return(
+    <span style={{display:'inline-flex',gap:0,flexShrink:0}} title="Planned: agreed and on the plan. Proposed: an idea not yet agreed (dashed orange on the roadmap, labelled PROPOSED in the decks).">
+      {([['planned','Planned'],['proposed','Proposed']] as const).map(([k,label],i)=>{
+        const on=cur===k,c=k==='proposed'?PROPOSED_C:'#27AE60'
+        return <button key={k} onClick={()=>{if(!on)onChange({planning_state:k,...(p.planning_state==='bau'?{work_type:'sustain'}:{})})}}
+          style={{background:on?`${c}2E`:'transparent',color:on?c:'#7A8FA6',border:`1px ${k==='proposed'&&on?'dashed':'solid'} ${on?c:'#243447'}`,borderRadius:i===0?'4px 0 0 4px':'0 4px 4px 0',marginLeft:i?-1:0,padding:'3px 8px',fontSize:size,fontWeight:700,cursor:on?'default':'pointer'}}>{label}</button>
+      })}
+    </span>)
+}
+
 function ProjectDetail({project,items,setItems,projects,setProjects,milestones,setMilestones,tasks,setTasks,onClose,d,fmt,ccrs=[],ccrItems=[],roles=[],people=[],projectRoles=[],setProjectRoles,itemAssignments=[],setItemAssignments,sprints=[],epics=[],setEpics,releases=[]}:any) {
   async function updProjectField(fields:any){
     setProjects((prev:any[])=>prev.map(p=>p.id===project.id?{...p,...fields}:p))
@@ -1200,6 +1216,7 @@ function ProjectDetail({project,items,setItems,projects,setProjects,milestones,s
                       style={{background:on?(k==='new'?'#1E3048':(WT_COLOR as any)[k].bg):'transparent',color:on?'#F4F6F8':'#7A8FA6',border:'1px solid '+(on?'#3A4A5E':'#243447'),borderRadius:5,padding:'2px 8px',fontSize:9,fontWeight:700,cursor:'pointer'}}>{label}</button>
                   })}
                 </div>
+                <PlanStateToggle p={project} size={9} onChange={updProjectField}/>
                 <select value={project.effort||''} onChange={e=>changeEffort(e.target.value)} title="Effort — sets the default allocation % for roster rows below. Changing it also updates any existing row still at the old default."
                   style={{background:project.effort?'#1E3048':'rgba(231,76,60,0.12)',border:'1px solid '+(project.effort?'#3A4A5E':'#E74C3C'),borderRadius:5,color:'#F4F6F8',fontSize:9,fontWeight:700,padding:'2px 6px',cursor:'pointer'}}>
                   <option value="">Effort not set — 0%</option>
@@ -4403,7 +4420,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
                           <span data-row="" style={{marginLeft:'auto',display:'inline-flex',gap:3,flexShrink:0}}><JiraChip kind="project" x={group} compact add size={9} apply={(f:any)=>setProjects((p:any[])=>p.map((r:any)=>r.id===group.id?{...r,...f}:r))}/><JiraChip link="jpd" kind="project" x={group} compact add size={9} apply={(f:any)=>setProjects((p:any[])=>p.map((r:any)=>r.id===group.id?{...r,...f}:r))}/></span>
                         </div>
                         <div style={{display:'flex',alignItems:'center',gap:5,fontSize:9,color:'#7A8FA6',minWidth:0,overflow:'hidden',whiteSpace:'nowrap' as const}}>
-                          <span title={`${childItems.length} committed · ${group.status}`} style={{flex:1,minWidth:0,overflow:'hidden',textOverflow:'ellipsis'}}>{childItems.length} committed · {group.status}</span>
+                          <span title={`${childItems.length} committed · ${group.status}`} style={{flex:1,minWidth:0,overflow:'hidden',textOverflow:'ellipsis'}}>{isProposed(group)&&<b style={{color:PROPOSED_C,fontWeight:800}}>Proposed · </b>}{childItems.length} committed · {group.status}</span>
                           <span style={{display:'inline-flex',alignItems:'center',gap:4,flexShrink:0}}>
                             {relChip('project',group)}<IntakeBubble x={group} size={11} maxName={58} apply={f=>setProjects((p:any[])=>p.map(r=>r.id===group.id?{...r,...f}:r))}/><ReadinessPips kind="project" x={group} apply={f=>setProjects((p:any[])=>p.map(r=>r.id===group.id?{...r,...f}:r))} size={11}/>
                           </span>
@@ -4648,8 +4665,9 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
                           <div className="pg-rs" onMouseDown={e=>startProjectBarDrag(e,group,'left')} style={{position:'absolute',left:0,top:0,bottom:0,width:10,cursor:'ew-resize',zIndex:5,borderRadius:'4px 0 0 4px'}}/>
                           <div draggable onDragStart={e=>{e.dataTransfer.setData('projectId',group.id);e.dataTransfer.effectAllowed='move'}}
                             onMouseDown={e=>startProjectBarDrag(e,group,'move')}
-                            style={{position:'absolute',left:0,right:0,top:0,bottom:0,background:PROJECT_TERMINAL.includes(group.status)?'repeating-linear-gradient(45deg,#2E3D4E,#2E3D4E 8px,#26333F 8px,#26333F 16px)':group.ongoing?`linear-gradient(90deg, ${rc} 0%, ${rc} 55%, ${rc}33 100%)`:rc,borderRadius:6,display:'flex',alignItems:'center',padding:'0 14px',fontSize:11,fontWeight:700,color:PROJECT_TERMINAL.includes(group.status)?'#8FA3B8':'#fff',overflow:'hidden',whiteSpace:'nowrap' as const,opacity:draggingBar===group.id?0.7:PROJECT_TERMINAL.includes(group.status)?0.75:0.9,border:PROJECT_TERMINAL.includes(group.status)?'1px solid #3A4A5E':group.ongoing?'1px dashed rgba(255,255,255,0.45)':group.violations.length>0?'2px dashed rgba(255,255,255,0.5)':'none',boxShadow:PROJECT_TERMINAL.includes(group.status)?'none':`0 2px 8px ${rc}55`,cursor:draggingBar===group.id?'grabbing':'grab'}}>
+                            style={{position:'absolute',left:0,right:0,top:0,bottom:0,background:PROJECT_TERMINAL.includes(group.status)?'repeating-linear-gradient(45deg,#2E3D4E,#2E3D4E 8px,#26333F 8px,#26333F 16px)':isProposed(group)?'rgba(224,123,42,0.28)':group.ongoing?`linear-gradient(90deg, ${rc} 0%, ${rc} 55%, ${rc}33 100%)`:rc,borderRadius:6,display:'flex',alignItems:'center',padding:'0 14px',fontSize:11,fontWeight:700,color:PROJECT_TERMINAL.includes(group.status)?'#8FA3B8':'#fff',overflow:'hidden',whiteSpace:'nowrap' as const,opacity:draggingBar===group.id?0.7:PROJECT_TERMINAL.includes(group.status)?0.75:0.9,border:PROJECT_TERMINAL.includes(group.status)?'1px solid #3A4A5E':isProposed(group)?`1.5px dashed ${PROPOSED_C}`:group.ongoing?'1px dashed rgba(255,255,255,0.45)':group.violations.length>0?'2px dashed rgba(255,255,255,0.5)':'none',boxShadow:PROJECT_TERMINAL.includes(group.status)?'none':`0 2px 8px ${rc}55`,cursor:draggingBar===group.id?'grabbing':'grab'}}>
                             {PROJECT_TERMINAL.includes(group.status)?(group.status==='Cancelled'||group.status==='Killed'?'✕':'✓'):group.rag==='Red'?'🔴':group.rag==='Amber'?'🟡':group.rag==='Green'?'🟢':'⚪'} {group.name}{group.ongoing?' ∞':''}{PROJECT_TERMINAL.includes(group.status)?` — ${group.status}`:''}
+                            {!PROJECT_TERMINAL.includes(group.status)&&isProposed(group)&&<span style={{marginLeft:8,fontSize:8.5,fontWeight:800,letterSpacing:1,color:PROPOSED_C}}>PROPOSED</span>}
                             {!PROJECT_TERMINAL.includes(group.status)&&group.violations.length>0&&<span style={{marginLeft:6,fontSize:10}}>⚠️</span>}
                           </div>
                           <div className="pg-rs" onMouseDown={e=>startProjectBarDrag(e,group,'right')} style={{position:'absolute',right:0,top:0,bottom:0,width:10,cursor:'ew-resize',zIndex:5,borderRadius:'0 4px 4px 0'}}/>
@@ -4993,6 +5011,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
               </label>
               <span style={{background:'#1E3048',border:'1px solid #243447',borderRadius:4,padding:'3px 8px',fontSize:10,color:'#7A8FA6'}}>Items: <span style={{color:'#F4F6F8',fontWeight:600}}>{committedN} committed / {pis.length}</span></span>
               <JiraChip kind="project" x={quickProject} add size={10} apply={(f:any)=>{setProjects((p:any[])=>p.map((r:any)=>r.id===quickProject.id?{...r,...f}:r));setQuickProject((q:any)=>q&&{...q,...f})}}/><JiraChip link="jpd" kind="project" x={quickProject} add size={10} apply={(f:any)=>{setProjects((p:any[])=>p.map((r:any)=>r.id===quickProject.id?{...r,...f}:r));setQuickProject((q:any)=>q&&{...q,...f})}}/>
+              <PlanStateToggle p={quickProject} onChange={updateQuickProject}/>
               {/* Group: initiatives that run together, shown together on the roadmap */}
               <input key={'grp-'+quickProject.id} list="pg-groups" defaultValue={quickProject.group_name||''} placeholder="Group…" title="Group: initiatives that are part of the same initiative are shown together on the roadmap. Pick one or type a new name; clear it to ungroup."
                 onBlur={e=>{const v=e.target.value.trim()||null;if(v!==(quickProject.group_name||null))updateQuickProject({group_name:v})}} onKeyDown={e=>{if(e.key==='Enter')(e.target as HTMLInputElement).blur()}}
@@ -6213,6 +6232,7 @@ function Desk({items,setItems,projects,setProjects,milestones,setMilestones,task
                 <input type="checkbox" checked={!!projView.ongoing} onChange={e=>updateProj({ongoing:e.target.checked,...(e.target.checked?{end_date:null}:{})})}/>∞
               </label>
               <span style={{background:'#1E3048',border:'1px solid #243447',borderRadius:4,padding:'3px 8px',fontSize:10,color:'#7A8FA6'}}>Items: <span style={{color:'#F4F6F8',fontWeight:600}}>{committed.length} committed / {pis.length}</span></span>
+              <PlanStateToggle p={projView} onChange={updateProj}/>
               <JiraChip kind="project" x={projView} add size={10} apply={(f:any)=>{setProjects((p:any[])=>p.map((r:any)=>r.id===projView.id?{...r,...f}:r));setProjView((q:any)=>q&&{...q,...f})}}/><JiraChip link="jpd" kind="project" x={projView} add size={10} apply={(f:any)=>{setProjects((p:any[])=>p.map((r:any)=>r.id===projView.id?{...r,...f}:r));setProjView((q:any)=>q&&{...q,...f})}}/>
             </div>
             {projView.description&&<div style={{fontSize:12,color:'#B8C4D0',lineHeight:1.5,marginBottom:12}}>{projView.description}</div>}
