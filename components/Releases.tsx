@@ -239,6 +239,7 @@ export function QuarterPlanner({items,setItems,projects,setProjects,epics=[],set
   const open=(x:any)=>!TERMINAL.includes(x.status)&&(x.space||'work')==='work'
   // On the boards (quarters and releases) work never drops off once it's closed: it stays
   // where it was planned, with its status. Only the Backlog and Initiatives lists leave it out.
+  // (Killed work never gets here: PerfectGame gives every tab but Done the data without it.)
   const kept=(x:any)=>(x.space||'work')==='work'
   const storiesOf=(e:any)=>(items as any[]).filter(i=>i.epic_id===e.id)
   const epicById=(id:any)=>(epics as any[]).find(e=>e.id===id)
