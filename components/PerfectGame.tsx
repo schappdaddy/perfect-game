@@ -13,7 +13,7 @@ import { BACKLOG_COLS, useBacklogColumns, inColumnOrder } from './BacklogColumns
 import { TagEditor, TagChips, useTags } from './Tags'
 import { IntakeBubble, useIntakeStages } from './Intake'
 import { parseSearch, matchSearch, SEARCH_FIELDS } from './PowerSearch'
-import { WORK_TYPE_KEYS, WT_LABEL, WT_COLOR, WorkTag, isWorkType, workTypeOfProject, capacityShare, REQUEST_TYPES, isBug, SEVERITIES, sevOf, BugTag, CLOSED_STATUSES, isClosed, INITIATIVE_STATUSES, EPIC_STATUSES, STORY_STATUSES, STATUS_COLOR } from './WorkTypes'
+import { WORK_TYPE_KEYS, WT_LABEL, WT_COLOR, WorkTag, isWorkType, workTypeOfProject, capacityShare, REQUEST_TYPES, isBug, SEVERITIES, sevOf, BugTag, CLOSED_STATUSES, isClosed, isDroppedStatus, INITIATIVE_STATUSES, EPIC_STATUSES, STORY_STATUSES, STATUS_COLOR } from './WorkTypes'
 import { QuarterPlanner, ReleaseCalendar, ReleaseSelect, QuarterSelect, ReleasesManager, releaseOptions, releaseOf, releaseText, fmtMonthKey, LOCK_CLR, releaseEndFields } from './Releases'
 import { EpicRow, EpicPanel, epicProject, epicWorkType, convertStoryToEpic, convertEpicToStory, setEpicRelease } from './BacklogEpics'
 import { FullPlanButton } from './FullPlanExport'
@@ -8101,8 +8101,9 @@ function BudgetTab({roles,setRoles,people,setPeople,projects,items,projectRoles,
   )
 }
 
-function DoneTab({items,setItems,projects,setProjects,ccrs,ccrItems,space}:{items:any[],setItems:any,projects:any[],setProjects:any,ccrs:any[],ccrItems:any[],space:string}) {
+function DoneTab({items,setItems,projects,setProjects,epics=[],setEpics,ccrs,ccrItems,space}:{items:any[],setItems:any,projects:any[],setProjects:any,epics?:any[],setEpics?:any,ccrs:any[],ccrItems:any[],space:string}) {
   const [ccrSecOpen,setCcrSecOpen]=useState(true)
+  const [epicOpen,setEpicOpen]=useState(true)
   const [dnCcrExp,setDnCcrExp]=useState<any>({})
   const ccrOf=(itemId:any)=>{const l=ccrItems.find((x:any)=>x.item_id===itemId);return l?ccrs.find((c:any)=>c.id===l.ccr_id):null}
   const [projOpen,setProjOpen]=useState(true)
@@ -8205,7 +8206,7 @@ function DoneTab({items,setItems,projects,setProjects,ccrs,ccrItems,space}:{item
                         const{error}=await supabase.from('projects').update({status:v}).eq('id',p.id)
                         if(error)alert('Failed to update: '+error.message)
                       }} style={{background:'#1E3048',border:'1px solid #243447',borderRadius:4,color:p.status==='Complete'||p.status==='Done'?'#16A085':'#7A8FA6',fontSize:11,fontWeight:700,padding:'2px 6px',cursor:'pointer',fontFamily:'inherit'}}>
-                        {projectStatusesFor(spaceOf(p)).map(st=><option key={st} value={st}>{st}</option>)}
+                        {[...new Set([p.status,...projectStatusesFor(spaceOf(p))])].map(st=><option key={st} value={st}>{st}</option>)}
                       </select>
                     </td>
                     <td style={TDD}>{p.priority}</td>
@@ -8220,6 +8221,44 @@ function DoneTab({items,setItems,projects,setProjects,ccrs,ccrItems,space}:{item
           </>
         )}
       </div>
+
+      {/* Epics: closed ones, killed included (killed work shows nowhere else) */}
+      {(()=>{
+        const doneEpics=(epics as any[]).filter(e=>isClosed(e)).sort((a,b)=>(a.end_date||'')<(b.end_date||'')?1:-1)
+        if(!doneEpics.length)return null
+        return(
+          <div style={{background:'#12202F',border:'1px solid #243447',borderRadius:10,padding:'14px 18px',marginBottom:20}}>
+            <button onClick={()=>setEpicOpen(o=>!o)} style={secBtn(epicOpen) as any}><span style={{fontSize:11}}>{epicOpen?'▾':'▸'}</span>◆ EPICS ({doneEpics.length})</button>
+            {epicOpen&&(
+              <table style={{borderCollapse:'collapse',width:'100%'}}>
+                <thead><tr><th style={THD}>Epic</th><th style={THD}>Status</th><th style={THD}>Priority</th><th style={THD}>Team</th><th style={THD}>Initiative</th><th style={THD}>Stories</th></tr></thead>
+                <tbody>{doneEpics.map(e=>{
+                  const pr=projects.find((p:any)=>p.id===e.project_id),st=items.filter(i=>i.epic_id===e.id)
+                  return(
+                    <tr key={e.id}>
+                      <td style={{...TDD,fontWeight:600,color:'#F4F6F8'}}><span style={{color:'#E07B2A',marginRight:6}}>◆</span>{e.name}</td>
+                      <td style={TDD}>
+                        <select value={e.status} onChange={async ev=>{
+                          const v=ev.target.value
+                          setEpics?.((prev:any[])=>prev.map(x=>x.id===e.id?{...x,status:v}:x))
+                          const{error}=await supabase.from('epics').update({status:v}).eq('id',e.id)
+                          if(error)alert('Failed to update: '+error.message)
+                        }} style={{background:'#1E3048',border:'1px solid #243447',borderRadius:4,color:e.status==='Done'?'#16A085':'#7A8FA6',fontSize:11,fontWeight:700,padding:'2px 6px',cursor:'pointer',fontFamily:'inherit'}}>
+                          {[...new Set([e.status,...EPIC_STATUSES])].map(o=><option key={o} value={o}>{o}</option>)}
+                        </select>
+                      </td>
+                      <td style={TDD}>{e.priority||'—'}</td>
+                      <td style={TDD}>{e.team||pr?.team||'—'}</td>
+                      <td style={TDD}>{pr?.name||'—'}</td>
+                      <td style={TDD}>{st.filter(isItemDone).length} closed / {st.length}</td>
+                    </tr>
+                  )
+                })}</tbody>
+              </table>
+            )}
+          </div>
+        )
+      })()}
 
       {/* Items */}
       <div style={{background:'#12202F',border:'1px solid #243447',borderRadius:10,padding:'14px 18px'}}>
@@ -8245,7 +8284,7 @@ function DoneTab({items,setItems,projects,setProjects,ccrs,ccrItems,space}:{item
                   <td style={TDD}>
                     <select value={i.status} onChange={e=>applyItemStatus(items,setItems,i.id,e.target.value)}
                       style={{background:'#1E3048',border:'1px solid #243447',borderRadius:4,color:i.status==='Done'?'#16A085':'#7A8FA6',fontSize:11,fontWeight:700,padding:'2px 6px',cursor:'pointer',fontFamily:'inherit'}}>
-                      {statusesFor(spaceOf(i)).map(st=><option key={st} value={st}>{st}</option>)}
+                      {[...new Set([i.status,...statusesFor(spaceOf(i))])].map(st=><option key={st} value={st}>{st}</option>)}
                     </select>
                   </td>
                   <td style={TDD}>{i.priority}</td>
@@ -8798,8 +8837,26 @@ export default function PerfectGame() {
     const next=typeof u==='function'?u(scoped):u
     return[...others,...next]
   })
-  const sItems=items.filter(inSpace),sProjects=projects.filter(inSpace),sMilestones=milestones.filter(inSpace)
-  const setSItems=scopedSetter(setItems),setSProjects=scopedSetter(setProjects),setSMilestones=scopedSetter(setMilestones)
+  // Killed work (Killed, Will Not Implement, Won't Do, Cancelled) shows on the Done tab only:
+  // every other tab, and every PowerPoint, gets the arrays without it. Setters given to those
+  // tabs keep the hidden killed records, so an edit there never drops them from state.
+  const notKilled=(x:any)=>!isDroppedStatus(x?.status)
+  const keepKilled=(set:any)=>(u:any)=>set((prev:any[])=>{
+    const hidden=prev.filter(x=>!notKilled(x)),shown=prev.filter(notKilled)
+    const next=typeof u==='function'?u(shown):u
+    const ids=new Set(next.map((x:any)=>x?.id))
+    return[...hidden.filter(h=>!ids.has(h.id)),...next]
+  })
+  const lItems=items.filter(notKilled),lProjects=projects.filter(notKilled),lEpics=epics.filter(notKilled)
+  const setLItems=keepKilled(setItems),setLProjects=keepKilled(setProjects),setLEpics=keepKilled(setEpics)
+  // Dependencies on killed work go too
+  const killedKeys=new Set([...items.filter(x=>!notKilled(x)).map(x=>'item:'+x.id),...projects.filter(x=>!notKilled(x)).map(x=>'project:'+x.id),...epics.filter(x=>!notKilled(x)).map(x=>'epic:'+x.id)])
+  const lDeps=projectDeps.filter((d:any)=>!killedKeys.has(`${d.blocker_type}:${d.blocker_id}`)&&!killedKeys.has(`${d.blocked_type}:${d.blocked_id}`))
+  // Done tab: everything closed in this space, killed included
+  const dItems=items.filter(inSpace),dProjects=projects.filter(inSpace)
+  const setDItems=scopedSetter(setItems),setDProjects=scopedSetter(setProjects)
+  const sItems=lItems.filter(inSpace),sProjects=lProjects.filter(inSpace),sMilestones=milestones.filter(inSpace)
+  const setSItems=keepKilled(scopedSetter(setItems)),setSProjects=keepKilled(scopedSetter(setProjects)),setSMilestones=scopedSetter(setMilestones)
   // Teams & Stakeholder are work-only concepts
   useEffect(()=>{if(space==='home'&&(activeTab==='teams'||activeTab==='stakeholder'||activeTab==='budget'||activeTab==='sprints'||activeTab==='strategy'||activeTab==='planning'))setActiveTab('desk')},[space])
 
@@ -8925,8 +8982,8 @@ useEffect(()=>{
           ))}
         </div>
         <div style={{marginLeft:'auto',display:'flex',gap:4,alignItems:'center',padding:'0 10px',flexShrink:0}}>
-          {space==='work'&&!mobile&&<span style={{marginRight:6}}><FullPlanButton strategies={strategies} projects={projects} items={items} epics={epics} releases={releases} milestones={milestones} sprints={sprints}
-            strategyItems={strategyItems} tracks={tracks} goals={trackGoals} deps={projectDeps} strategyRoles={strategyRoles} projectRoles={projectRoles} people={people} roles={roles} teams={TEAMS}
+          {space==='work'&&!mobile&&<span style={{marginRight:6}}><FullPlanButton strategies={strategies} projects={lProjects} items={lItems} epics={lEpics} releases={releases} milestones={milestones} sprints={sprints}
+            strategyItems={strategyItems} tracks={tracks} goals={trackGoals} deps={lDeps} strategyRoles={strategyRoles} projectRoles={projectRoles} people={people} roles={roles} teams={TEAMS}
             workTypeOf={(i:any)=>workTypeOfItem(i,projects)} epicWorkTypeOf={(e:any)=>epicWorkType(e,projects)}/></span>}
           {([['work','🏢','Work'],['home','🏠','Home']] as [string,string,string][]).map(([k,icon,label])=>(
             <button key={k} onClick={()=>setSpace(k)}
@@ -8940,25 +8997,25 @@ useEffect(()=>{
         </div>}
       </div>
       <div style={{flex:1,overflow:'hidden'}}>
-        {activeTab==='backlog'&&<Backlog mode="list" items={sItems} setItems={setSItems} projects={sProjects} setProjects={setSProjects} space={space} ccrs={ccrs} ccrItems={ccrItems} setCcrItems={setCcrItems} epics={epics} setEpics={setEpics} sustainPct={Number(strategies[0]?.bau_pct??30)} releases={releases} setReleases={setReleases} milestones={sMilestones} setMilestones={setSMilestones}/>}
-        {activeTab==='planning'&&<Backlog mode="plan" items={sItems} setItems={setSItems} projects={sProjects} setProjects={setSProjects} space={space} ccrs={ccrs} ccrItems={ccrItems} setCcrItems={setCcrItems} epics={epics} setEpics={setEpics} sustainPct={Number(strategies[0]?.bau_pct??30)} releases={releases} setReleases={setReleases} milestones={sMilestones} setMilestones={setSMilestones}/>}
-        {activeTab==='strategy'&&<StrategyTab releases={releases} projects={projects} setProjects={setProjects} strategies={strategies} setStrategies={setStrategies} tracks={tracks} setTracks={setTracks} goals={trackGoals} setGoals={setTrackGoals} deps={projectDeps} setDeps={setProjectDeps}
-          people={people} teams={TEAMS} computeCapacity={(ps:any[],prs:any[])=>capacityByMonth(ps,prs,people,roles,items.filter(inSpace))}
+        {activeTab==='backlog'&&<Backlog mode="list" items={sItems} setItems={setSItems} projects={sProjects} setProjects={setSProjects} space={space} ccrs={ccrs} ccrItems={ccrItems} setCcrItems={setCcrItems} epics={lEpics} setEpics={setLEpics} sustainPct={Number(strategies[0]?.bau_pct??30)} releases={releases} setReleases={setReleases} milestones={sMilestones} setMilestones={setSMilestones}/>}
+        {activeTab==='planning'&&<Backlog mode="plan" items={sItems} setItems={setSItems} projects={sProjects} setProjects={setSProjects} space={space} ccrs={ccrs} ccrItems={ccrItems} setCcrItems={setCcrItems} epics={lEpics} setEpics={setLEpics} sustainPct={Number(strategies[0]?.bau_pct??30)} releases={releases} setReleases={setReleases} milestones={sMilestones} setMilestones={setSMilestones}/>}
+        {activeTab==='strategy'&&<StrategyTab releases={releases} projects={lProjects} setProjects={setLProjects} strategies={strategies} setStrategies={setStrategies} tracks={tracks} setTracks={setTracks} goals={trackGoals} setGoals={setTrackGoals} deps={lDeps} setDeps={setProjectDeps}
+          people={people} teams={TEAMS} computeCapacity={(ps:any[],prs:any[])=>capacityByMonth(ps,prs,people,roles,sItems)}
           strategyItems={strategyItems} setStrategyItems={setStrategyItems} roles={roles} projectRoles={projectRoles} setProjectRoles={setProjectRoles}
           strategyRoles={strategyRoles} setStrategyRoles={setStrategyRoles}
           onOpenProject={(p:any)=>{setSelectedProject(p);setActiveTab('projects')}} openAssistant={(t:string)=>{setAsstSeed(t);setAsstOpen(true)}}
-          items={items.filter(inSpace)} epics={epics} setEpics={setEpics}/>}
-        {activeTab==='projects'&&<Projects items={sItems} setItems={setSItems} projects={sProjects} setProjects={setSProjects} milestones={sMilestones} setMilestones={setSMilestones} tasks={tasks} setTasks={setTasks} space={space} ccrs={ccrs} ccrItems={ccrItems} roles={roles} people={people} projectRoles={projectRoles} setProjectRoles={setProjectRoles} itemAssignments={itemAssignments} setItemAssignments={setItemAssignments} sprints={sprints} selectedProject={selectedProject} setSelectedProject={setSelectedProject} epics={epics} setEpics={setEpics} releases={releases}/>}
-{activeTab==='roadmap'&&<Roadmap strategies={strategies} tracks={tracks} trackGoals={trackGoals} strategyItems={strategyItems} releases={releases} setReleases={setReleases} epics={epics} setEpics={setEpics} deps={projectDeps.filter((d:any)=>!d.strategy_id)} setDeps={setProjectDeps} items={sItems} setItems={setSItems} projects={sProjects} setProjects={setSProjects} milestones={sMilestones} setMilestones={setSMilestones} tasks={tasks} setTasks={setTasks} sprints={sprints} itemAssignments={itemAssignments} projectRoles={projectRoles} people={people} roles={roles} onOpenProject={(p:any)=>{setSelectedProject(p);setActiveTab('projects')}}/>}
-        {activeTab==='teams'&&<TeamPrep teams={TEAMS} strategies={strategies} projects={projects} items={items} epics={epics} releases={releases} milestones={milestones} sprints={sprints}
-          strategyItems={strategyItems} tracks={tracks} goals={trackGoals} deps={projectDeps} strategyRoles={strategyRoles} projectRoles={projectRoles} people={people} roles={roles}
+          items={lItems.filter(inSpace)} epics={lEpics} setEpics={setLEpics}/>}
+        {activeTab==='projects'&&<Projects items={sItems} setItems={setSItems} projects={sProjects} setProjects={setSProjects} milestones={sMilestones} setMilestones={setSMilestones} tasks={tasks} setTasks={setTasks} space={space} ccrs={ccrs} ccrItems={ccrItems} roles={roles} people={people} projectRoles={projectRoles} setProjectRoles={setProjectRoles} itemAssignments={itemAssignments} setItemAssignments={setItemAssignments} sprints={sprints} selectedProject={selectedProject} setSelectedProject={setSelectedProject} epics={lEpics} setEpics={setLEpics} releases={releases}/>}
+{activeTab==='roadmap'&&<Roadmap strategies={strategies} tracks={tracks} trackGoals={trackGoals} strategyItems={strategyItems} releases={releases} setReleases={setReleases} epics={lEpics} setEpics={setLEpics} deps={lDeps.filter((d:any)=>!d.strategy_id)} setDeps={setProjectDeps} items={sItems} setItems={setSItems} projects={sProjects} setProjects={setSProjects} milestones={sMilestones} setMilestones={setSMilestones} tasks={tasks} setTasks={setTasks} sprints={sprints} itemAssignments={itemAssignments} projectRoles={projectRoles} people={people} roles={roles} onOpenProject={(p:any)=>{setSelectedProject(p);setActiveTab('projects')}}/>}
+        {activeTab==='teams'&&<TeamPrep teams={TEAMS} strategies={strategies} projects={lProjects} items={lItems} epics={lEpics} releases={releases} milestones={milestones} sprints={sprints}
+          strategyItems={strategyItems} tracks={tracks} goals={trackGoals} deps={lDeps} strategyRoles={strategyRoles} projectRoles={projectRoles} people={people} roles={roles}
           workTypeOf={(i:any)=>workTypeOfItem(i,projects)} epicWorkTypeOf={(e:any)=>epicWorkType(e,projects)} onOpenProject={(p:any)=>{setSelectedProject(p);setActiveTab('projects')}}/>}
-        {activeTab==='desk'&&<Desk epics={epics} items={items} setItems={setItems} projects={projects} setProjects={setProjects} milestones={milestones} setMilestones={setMilestones} tasks={tasks} setTasks={setTasks} ccrs={ccrs} setCcrs={setCcrs} ccrItems={ccrItems} setCcrItems={setCcrItems} space={space} openAssistant={(t:string)=>{setAsstSeed(t);setAsstOpen(true)}}/>}
+        {activeTab==='desk'&&<Desk epics={lEpics} items={lItems} setItems={setLItems} projects={lProjects} setProjects={setLProjects} milestones={milestones} setMilestones={setMilestones} tasks={tasks} setTasks={setTasks} ccrs={ccrs} setCcrs={setCcrs} ccrItems={ccrItems} setCcrItems={setCcrItems} space={space} openAssistant={(t:string)=>{setAsstSeed(t);setAsstOpen(true)}}/>}
         <Assistant open={asstOpen} setOpen={setAsstOpen} seed={asstSeed} setSeed={setAsstSeed} items={items} setItems={setItems} projects={projects} setProjects={setProjects} milestones={milestones} tasks={tasks} setTasks={setTasks} ccrs={ccrs} setCcrs={setCcrs} ccrItems={ccrItems} setCcrItems={setCcrItems} space={space}
           epics={epics} setEpics={setEpics} strategies={strategies} tracks={tracks} setTracks={setTracks} goals={trackGoals} setGoals={setTrackGoals} deps={projectDeps} setDeps={setProjectDeps}
           strategyItems={strategyItems} setStrategyItems={setStrategyItems}/>
         {activeTab==='stakeholder'&&<Stakeholder items={sItems} projects={sProjects} milestones={sMilestones}/>}
-        {activeTab==='done'&&<DoneTab items={sItems} setItems={setSItems} projects={sProjects} setProjects={setSProjects} ccrs={ccrs} ccrItems={ccrItems} space={space}/>}
+        {activeTab==='done'&&<DoneTab items={dItems} setItems={setDItems} projects={dProjects} setProjects={setDProjects} epics={epics.filter(inSpace)} setEpics={setEpics} ccrs={ccrs} ccrItems={ccrItems} space={space}/>}
         {activeTab==='budget'&&<BudgetTab roles={roles} setRoles={setRoles} people={people} setPeople={setPeople} projects={sProjects} items={sItems} projectRoles={projectRoles} itemAssignments={itemAssignments} qBudgets={qBudgets} setQBudgets={setQBudgets}/>}
         {activeTab==='sprints'&&<SprintsTab releases={releases} items={sItems} setItems={setSItems} projects={sProjects} projectRoles={projectRoles} people={people} setPeople={setPeople} roles={roles} sprints={sprints} setSprints={setSprints} itemAssignments={itemAssignments} setItemAssignments={setItemAssignments}/>}
       </div>
