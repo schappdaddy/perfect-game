@@ -8,6 +8,7 @@ import { teamShort } from './Teams'
 import { quarterMonths, quarterKey, quarterLabel, fyQuarterOf, fmtMonthKey, releaseOf, releaseText, monthKeyOf } from './Releases'
 import { drawBoard, drawProgress, paginateColumns, type PlanColumn, type PlanCard, type PlanChild, type PlanProgress } from './PlanningPptx'
 import { addStrategySlides } from './StrategyPptx'
+import { jiraKeyOf } from './JiraLink'
 import { typeColor, typeName } from './MilestoneTypes'
 import { workTypeOfProject, CLOSED_STATUSES, STATUS_COLOR, sevOf } from './WorkTypes'
 
@@ -71,7 +72,7 @@ export function planModel(inp:PlanInput){
     const x=en.x
     if(en.kind==='project')return{kind:'initiative',name:x.name,team:shortOf(x.team),release:o.release&&x.release_month?fmtMonthKey(x.release_month):null,prd:x.prd_status||null,design:x.design_status||null}
     const home=homeOf(en.kind,x),bk=bucketOf(en.kind,x)
-    return{prd:x.prd_status||null,design:x.design_status||null,kind:en.kind==='epic'?'epic':x.request_type==='Bug'?'bug':'story',name:x.name,ref:en.kind==='item'?x.item_id:undefined,team:shortOf(teamOf(en.kind,x)),wt:WTS[wtOf(en.kind,x)],priority:[x.priority,x.request_type==='Bug'?x.severity:null].filter(Boolean).join(' · ')||null,
+    return{prd:x.prd_status||null,design:x.design_status||null,kind:en.kind==='epic'?'epic':x.request_type==='Bug'?'bug':'story',name:x.name,ref:jiraKeyOf(x)||undefined,team:shortOf(teamOf(en.kind,x)),wt:WTS[wtOf(en.kind,x)],priority:[x.priority,x.request_type==='Bug'?x.severity:null].filter(Boolean).join(' · ')||null,
       home:home?`◈ ${home.name}`:bk?`Tech debt · ${bk.name}`:null,release:o.release&&x.release_month?fmtMonthKey(x.release_month):null,quarter:o.quarter&&en.qk?en.qk.replace('-',' '):null}
   }
   // Release view range: the months of the quarters shown through the quarter after
@@ -127,7 +128,7 @@ export function planModel(inp:PlanInput){
   // one, or with request type Tech Debt
   const isTD=(i:any)=>!!bucketOf('item',i)||i.request_type==='Tech Debt'||(!!i.epic_id&&!!bucketOf('epic',epicById(i.epic_id)))
   const tdItems=items.filter((i:any)=>live(i)&&shown('item',i)&&isTD(i))
-  const tdRow=(i:any)=>{const ep=i.epic_id?epicById(i.epic_id):null;return{epic:ep?.name||'',kind:i.request_type==='Bug'?'Bug':'Story',ref:i.item_id||'',name:i.name,status:i.status||'',severity:i.request_type==='Bug'?(sevOf(i.severity)?.label||'—'):''}}
+  const tdRow=(i:any)=>{const ep=i.epic_id?epicById(i.epic_id):null;return{epic:ep?.name||'',kind:i.request_type==='Bug'?'Bug':'Story',ref:jiraKeyOf(i)||'',name:i.name,status:i.status||'',severity:i.request_type==='Bug'?(sevOf(i.severity)?.label||'—'):''}}
   const tdSort=(a:any,b:any)=>(a.epic||'~').localeCompare(b.epic||'~')||(TERMINAL.includes(a.status)?0:a.status==='Ready to Release'?1:NOT_STARTED.includes(a.status)?3:2)-(TERMINAL.includes(b.status)?0:b.status==='Ready to Release'?1:NOT_STARTED.includes(b.status)?3:2)||String(a.ref).localeCompare(String(b.ref))
   const techDebt=relMonths.map(k=>{const its=tdItems.filter((i:any)=>effRel(i)===k);return{k,label:`${fmtMonthKey(k)} release`,sub:releaseText(releases,k),progress:progressOf(its,k),rows:its.map(tdRow).sort(tdSort)}}).filter(x=>x.rows.length)
   const tdBacklog=tdItems.filter((i:any)=>!effRel(i)&&!TERMINAL.includes(i.status)).map(tdRow).sort(tdSort)
@@ -145,7 +146,7 @@ export function planModel(inp:PlanInput){
   // with no epic) listed under it; a tech-debt epic with its stories and bugs under it; tech
   // debt with no epic under its Tech Debt initiative; work with no initiative on its own
   function containers(list:Entry[],ini:Entry[],storiesFor:(e:any)=>any[],partOf:((e:any)=>string)|null,cardOpts:any):PlanCard[]{
-    const kid=(i:any):PlanChild=>({kind:i.request_type==='Bug'?'bug':'story',ref:i.item_id||'',name:i.name,status:i.status||'',priority:i.priority||null,release:effRel(i)?fmtMonthKey(effRel(i)):null})
+    const kid=(i:any):PlanChild=>({kind:i.request_type==='Bug'?'bug':'story',ref:jiraKeyOf(i)||'',name:i.name,status:i.status||'',priority:i.priority||null,release:effRel(i)?fmtMonthKey(effRel(i)):null})
     const isDone=(x:any)=>TERMINAL.includes(x.status==='Hypercare'?'Done':x.status)||x.status==='Ready to Release'
     // Story counts rolled up for a card: its stories and bugs, done (or ready to release) of all
     const roll=(kids:any[])=>({n:kids.length,done:kids.filter(isDone).length})
@@ -231,7 +232,7 @@ export function planModel(inp:PlanInput){
     ...items.filter((i:any)=>open(i)&&!qkOf('item',i)&&!withItsEpic(i)&&shown('item',i)).map((i:any)=>ent('item',i))]
   const groupName=(en:Entry)=>homeOf(en.kind,en.x)?.name||'No initiative'
   unplannedWork.sort((a,b)=>{const ga=groupName(a),gb=groupName(b);return(ga==='No initiative'?1:0)-(gb==='No initiative'?1:0)||ga.localeCompare(gb)||(PRI[a.x.priority]||9)-(PRI[b.x.priority]||9)||(a.kind==='epic'?0:1)-(b.kind==='epic'?0:1)})
-  const rowOf=(en:Entry,child=false)=>({child,group:groupName(en),kind:en.kind==='epic'?'Epic':en.x.request_type==='Bug'?'Bug':'Story',ref:en.kind==='item'?en.x.item_id||'':'',name:en.x.name,team:shortOf(teamOf(en.kind,en.x))||'',wt:WTS[wtOf(en.kind,en.x)]||'',priority:en.x.priority||'',status:en.x.status||'',stories:null})
+  const rowOf=(en:Entry,child=false)=>({child,group:groupName(en),kind:en.kind==='epic'?'Epic':en.x.request_type==='Bug'?'Bug':'Story',ref:jiraKeyOf(en.x)||'',name:en.x.name,team:shortOf(teamOf(en.kind,en.x))||'',wt:WTS[wtOf(en.kind,en.x)]||'',priority:en.x.priority||'',status:en.x.status||'',stories:null})
   // Each unplanned epic is followed by its own open stories and bugs that aren't planned either
   const unplannedRows=unplannedWork.flatMap(en=>en.kind!=='epic'?[rowOf(en)]:[rowOf(en),
     ...storiesOf(en.x).filter((i:any)=>open(i)&&!qkOf('item',i)&&withItsEpic(i)&&shown('item',i))
@@ -286,7 +287,7 @@ export function planModel(inp:PlanInput){
     const rels=[...new Set(live.map((i:any)=>i.release_month||e.release_month).filter(Boolean))].sort() as string[]
     return{epic:e,home:epicHome(e),quarter:qLabel(qkOf('epic',e)),status:e.status||'',team:shortOf(teamOf('epic',e))||'',
       releases:rels.map(k=>fmtMonthKey(k)),inPlan:inPlan.length,total:live.length,
-      rows:sts.map((i:any)=>({kind:i.request_type==='Bug'?'Bug':'Story',ref:i.item_id||'',name:i.name,status:i.status||'',quarter:qLabel(qkOf('item',i)),release:i.release_month?fmtMonthKey(i.release_month):'',fit:fitOf(i)}))}
+      rows:sts.map((i:any)=>({kind:i.request_type==='Bug'?'Bug':'Story',ref:jiraKeyOf(i)||'',name:i.name,status:i.status||'',quarter:qLabel(qkOf('item',i)),release:i.release_month?fmtMonthKey(i.release_month):'',fit:fitOf(i)}))}
   })
   return{quarters,quarterCols,quarterSlides,releaseSlides,sprintSlides,undatedInits,unplannedRows,ALL,calendarMonth,calendarFys,isBlocked,storiesOf,readiness,epicBreakdown,techDebt,tdBacklog}
 }
@@ -358,7 +359,7 @@ function calendarSlide(pptx:any,m:any,fy:number,releases:any[],sub:string){
         const name=g.p?.name||'No initiative',td=!!g.p?.sustain_quarter
         lines.push({t:name,kind:g.goLive?'golive':td?'td':'init'})
         for(const e of g.epics){const n=e.__n;lines.push({t:`◆ ${e.name}${n?` · ${n} stor${n===1?'y':'ies'}`:''}${e.__total>1?` · part ${e.__part+1} of ${e.__total}`:''}`,kind:'epic'})}
-        for(const it of g.stories)lines.push({t:`▪ ${it.item_id?it.item_id+' ':''}${it.name}`,kind:'story'})
+        for(const it of g.stories)lines.push({t:`▪ ${jiraKeyOf(it)?jiraKeyOf(it)+' ':''}${it.name}`,kind:'story'})
       }
       const LH=0.155,maxL=Math.floor((H-0.32)/LH)
       if(!lines.length){s.addText('Nothing tagged to this release yet.',{x:x+0.08,y:y+0.3,w:W-0.15,h:0.2,fontSize:8,italic:true,color:'9AA3AF',margin:0});return}
@@ -503,7 +504,7 @@ export async function exportFullPlanPptx({strategy,strategyCtx,plan,sections,fil
       div('Not planned yet',`${m.undatedInits.length} initiative${m.undatedInits.length!==1?'s':''} with no dates or release, and ${m.unplannedRows.length} epic${m.unplannedRows.length!==1?'s':''} and stor${m.unplannedRows.length===1?'y':'ies'} with no quarter.`)
       tableSlides(pptx,'Initiatives not on the roadmap',`No dates or release · ${sub}`,['Initiative','Team','Work type','Status','Priority','Epics','Stories'],[4.6,1.1,1.3,1.6,1.1,1.1,1.1],
         m.undatedInits.map((p:any)=>({cells:[p.name,shortOf(p.team)||'',WTS[workTypeOfProject(p)]||'',p.status||'',p.priority||'',String(plan.epics.filter((e:any)=>e.project_id===p.id&&!TERMINAL.includes(e.status)).length),String(plan.items.filter((i:any)=>i.parent_project===p.name&&!TERMINAL.includes(i.status)).length)]})))
-      tableSlides(pptx,'Work with no quarter',`Epics and stories not planned yet, by initiative and priority · ${sub}`,['Kind','ID','Name','Team','Work type','Priority','Status'],[0.8,1.0,5.6,0.8,1.2,0.9,1.6],
+      tableSlides(pptx,'Work with no quarter',`Epics and stories not planned yet, by initiative and priority · ${sub}`,['Kind','Jira','Name','Team','Work type','Priority','Status'],[0.8,1.0,5.6,0.8,1.2,0.9,1.6],
         m.unplannedRows.map(r=>({group:r.group,cells:[r.kind,r.ref,(r.child?'   ↳ ':'')+r.name,r.team,r.wt,r.priority,r.status]})),2)
     }
     if(sections.readiness){
@@ -518,7 +519,7 @@ export async function exportFullPlanPptx({strategy,strategyCtx,plan,sections,fil
           return{cells:[r.qi.label,String(t),`${p} · ${pctS(p,t)}`,`${d} · ${pctS(d,t)}`,`${b} · ${pctS(b,t)}`,String(t-b)]}}),0)
       tableSlides(pptx,'Not ready yet',`Planned work whose PRD or Design isn't approved, by quarter · ${sub}`,['Kind','Name','Initiative','Team','PRD','Design'],[0.9,4.6,2.6,0.7,1.25,1.25],
         m.readiness.flatMap((r:any)=>r.rows.filter((z:any)=>!ready(z.x.prd_status)||!ready(z.x.design_status)).map((z:any)=>({group:r.qi.label,
-          cells:[z.kind,`${z.x.item_id?z.x.item_id+' ':''}${z.x.name}`,z.home,z.team||'',SL[z.x.prd_status||''],SL[z.x.design_status||'']]}))),1)
+          cells:[z.kind,`${jiraKeyOf(z.x)?jiraKeyOf(z.x)+' ':''}${z.x.name}`,z.home,z.team||'',SL[z.x.prd_status||''],SL[z.x.design_status||'']]}))),1)
     }
   }
   const numbered=(title:string,blurb:string)=>sectionSlide(pptx,++n,title,blurb)

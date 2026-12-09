@@ -8,7 +8,7 @@ import { EpicsSection } from './Epics'
 import { DependencyLayer, DepHandle, createDependency, deleteDependency, depKey } from './DependencyLayer'
 import { InlineSelect, InlineText, InlineDate, InlineEditStyles } from './InlineEdit'
 import { MilestoneTypeSelect } from './MilestoneTypes'
-import { JiraChip } from './JiraLink'
+import { JiraChip, jiraKeyOf } from './JiraLink'
 import { BACKLOG_COLS, useBacklogColumns, inColumnOrder } from './BacklogColumns'
 import { TagEditor, TagChips, useTags } from './Tags'
 import { IntakeBubble, useIntakeStages } from './Intake'
@@ -2649,7 +2649,7 @@ const sorted=items.filter(i=>!isItemDone(i)).sort((a,b)=>{
       return am-bm
     })
     const rows=ordered.map(i=>({
-      'ID':i.item_id,'Item Name':i.name,'Description':i.description||'',
+      'Jira Key':jiraKeyOf(i)||'','Item Name':i.name,'Description':i.description||'',
       'Priority':i.priority,'Rank':i.committed_priority??'',
       'Swimlane':i.swimlane||'','Status':i.status||'','Team':i.team||'',
       'Effort':i.effort||'','Initiative':i.parent_project||'','Epic':epicOf(i)?.name||'','Work Type':WT_LABEL[wtOf(i) as 'new'],
@@ -2660,7 +2660,7 @@ const sorted=items.filter(i=>!isItemDone(i)).sort((a,b)=>{
       'Flagged':i.flagged?'Yes':'','Notes':i.notes||'',
     }))
     const ws=XLSX.utils.json_to_sheet(rows)
-    ws['!cols']=[{wch:9},{wch:42},{wch:50},{wch:8},{wch:6},{wch:12},{wch:22},{wch:20},{wch:7},{wch:24},{wch:16},{wch:14},{wch:12},{wch:12},{wch:7},{wch:7},{wch:7},{wch:7},{wch:10},{wch:14},{wch:11},{wch:11},{wch:8},{wch:50}]
+    ws['!cols']=[{wch:13},{wch:42},{wch:50},{wch:8},{wch:6},{wch:12},{wch:22},{wch:20},{wch:7},{wch:24},{wch:16},{wch:14},{wch:12},{wch:12},{wch:7},{wch:7},{wch:7},{wch:7},{wch:10},{wch:14},{wch:11},{wch:11},{wch:8},{wch:50}]
     const wb=XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb,ws,'Backlog')
     XLSX.writeFile(wb,`backlog-${new Date().toISOString().slice(0,10)}.xlsx`)
@@ -5246,14 +5246,14 @@ function ComposeUpdate({projects,milestones,items,onClose}:{projects:any[],miles
     const flagged=items.filter(flagStk)
     const itemRow=(i:any,n?:number)=>`<tr>
       ${n!=null?`<td style="${TD_}text-align:center;font-weight:bold;">${n}</td>`:''}
-      <td style="${TD_}white-space:nowrap;overflow:hidden;">${hs(i.item_id)}</td>
+      <td style="${TD_}white-space:nowrap;overflow:hidden;">${hs(jiraKeyOf(i)||'')}</td>
       <td style="${TD_}overflow:hidden;word-wrap:break-word;"><b>${i.name}</b></td>
       <td style="${TD_}overflow:hidden;">${i.parent_project||'<span style="color:#7F7F7F;">—</span>'}</td>
       <td style="${TD_}white-space:nowrap;">${priTxt(i.priority)}</td>
       <td style="${TD_}overflow:hidden;">${hs(i.status)}</td>
       <td style="${TD_}overflow:hidden;">${hs(i.team)}</td>
     </tr>`
-    const itemHead=(n?:boolean)=>`${n?'<colgroup><col style="width:26px;"/><col style="width:68px;"/><col style="width:300px;"/><col style="width:160px;"/><col style="width:36px;"/><col style="width:140px;"/><col style="width:140px;"/></colgroup>':'<colgroup><col style="width:68px;"/><col style="width:300px;"/><col style="width:160px;"/><col style="width:36px;"/><col style="width:140px;"/><col style="width:140px;"/></colgroup>'}<tr>${n?`<th style="${TH_}">#</th>`:''}<th style="${TH_}">ID</th><th style="${TH_}">Item</th><th style="${TH_}">Initiative</th><th style="${TH_}">Pri</th><th style="${TH_}">Status</th><th style="${TH_}">Team</th></tr>`
+    const itemHead=(n?:boolean)=>`${n?'<colgroup><col style="width:26px;"/><col style="width:88px;"/><col style="width:280px;"/><col style="width:160px;"/><col style="width:36px;"/><col style="width:140px;"/><col style="width:140px;"/></colgroup>':'<colgroup><col style="width:88px;"/><col style="width:280px;"/><col style="width:160px;"/><col style="width:36px;"/><col style="width:140px;"/><col style="width:140px;"/></colgroup>'}<tr>${n?`<th style="${TH_}">#</th>`:''}<th style="${TH_}">Jira</th><th style="${TH_}">Item</th><th style="${TH_}">Initiative</th><th style="${TH_}">Pri</th><th style="${TH_}">Status</th><th style="${TH_}">Team</th></tr>`
     const p12Html=p12.length?`<div style="${H2}">Critical Items (P1 / P2)</div>
       <table cellspacing="0" style="border-collapse:collapse;width:100%;table-layout:fixed;">${itemHead()}${p12.map((i:any)=>itemRow(i)).join('')}</table>`:''
     const top10Html=top10.length?`<div style="${H2}">Top 10 Backlog — Not Yet Committed</div>
@@ -5273,10 +5273,10 @@ function ComposeUpdate({projects,milestones,items,onClose}:{projects:any[],miles
       ${flaggedProjTable}
       ${flagged.length&&flaggedProj.length?`<div style="font-size:13px;font-weight:bold;color:#595959;margin:4px 0 3px;">Items (${flagged.length})</div>`:''}`+(flagged.length?`
       <table cellspacing="0" style="border-collapse:collapse;width:100%;table-layout:fixed;">
-      <colgroup><col style="width:68px;"/><col style="width:240px;"/><col style="width:150px;"/><col style="width:36px;"/><col style="width:350px;"/></colgroup>
-      <tr><th style="${TH_}">ID</th><th style="${TH_}">Item</th><th style="${TH_}">Initiative</th><th style="${TH_}">Pri</th><th style="${TH_}">Discussion Notes</th></tr>
+      <colgroup><col style="width:88px;"/><col style="width:220px;"/><col style="width:150px;"/><col style="width:36px;"/><col style="width:350px;"/></colgroup>
+      <tr><th style="${TH_}">Jira</th><th style="${TH_}">Item</th><th style="${TH_}">Initiative</th><th style="${TH_}">Pri</th><th style="${TH_}">Discussion Notes</th></tr>
       ${flagged.map((i:any)=>`<tr>
-        <td style="${TD_}white-space:nowrap;">${hs(i.item_id)}</td>
+        <td style="${TD_}white-space:nowrap;">${hs(jiraKeyOf(i)||'')}</td>
         <td style="${TD_}font-weight:bold;">${i.name}</td>
         <td style="${TD_}">${i.parent_project||'<span style="color:#7F7F7F;">—</span>'}</td>
         <td style="${TD_}white-space:nowrap;">${priTxt(i.priority)}</td>
@@ -5298,10 +5298,10 @@ function ComposeUpdate({projects,milestones,items,onClose}:{projects:any[],miles
         ${blk?`<div style="font-size:13px;color:#222222;line-height:1.5;margin-top:4px;"><b style="color:#C0392B;">Risks / Blockers:</b> ${blk}</div>`:''}
         ${(()=>{
           const sTbl=(rows:any[])=>`<table cellspacing="0" style="border-collapse:collapse;width:100%;table-layout:fixed;margin-top:2px;">
-            <colgroup><col style="width:68px;"/><col style="width:380px;"/><col style="width:36px;"/><col style="width:150px;"/><col style="width:72px;"/></colgroup>
-            <tr><th style="${TH_}">ID</th><th style="${TH_}">Item</th><th style="${TH_}">Pri</th><th style="${TH_}">Status</th><th style="${TH_}">Target</th></tr>
+            <colgroup><col style="width:88px;"/><col style="width:360px;"/><col style="width:36px;"/><col style="width:150px;"/><col style="width:72px;"/></colgroup>
+            <tr><th style="${TH_}">Jira</th><th style="${TH_}">Item</th><th style="${TH_}">Pri</th><th style="${TH_}">Status</th><th style="${TH_}">Target</th></tr>
             ${rows.map((i:any)=>`<tr>
-              <td style="${TD_}white-space:nowrap;overflow:hidden;">${hs(i.item_id)}</td>
+              <td style="${TD_}white-space:nowrap;overflow:hidden;">${hs(jiraKeyOf(i)||'')}</td>
               <td style="${TD_}overflow:hidden;word-wrap:break-word;"><b>${i.name}</b>${i.vendor_delivery_date?`<div style="font-size:11px;color:#8A6D1F;">Vendor deliverable: ${hs(fmtD(i.vendor_delivery_date))}</div>`:''}</td>
               <td style="${TD_}white-space:nowrap;">${priTxt(i.priority)}</td>
               <td style="${TD_}overflow:hidden;">${hs(i.status)}</td>
