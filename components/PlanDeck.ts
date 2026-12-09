@@ -39,6 +39,9 @@ export function planModel(inp:PlanInput){
   const bucketFor=(qk:string,t:string)=>buckets.find((p:any)=>p.sustain_quarter===qk&&p.team===t)
   const open=(x:any)=>!TERMINAL.includes(x.status)&&(x.space||'work')==='work'
   const work=(x:any)=>(x.space||'work')==='work'
+  // On the boards (quarters, releases) closed work stays, with its status, as in the app (its
+  // points don't count: pts are the work left)
+  const kept=(x:any)=>work(x)
   const epicById=(id:any)=>epics.find((e:any)=>e.id===id)
   const bucketOf=(kind:string,x:any)=>kind==='epic'?buckets.find((p:any)=>p.id===x.project_id)||null:kind==='item'?buckets.find((p:any)=>p.name===x.parent_project)||null:null
   const qkOf=(kind:string,x:any):string|null=>kind==='project'?(x.plan_quarter||null):(x.plan_quarter||bucketOf(kind,x)?.sustain_quarter||null)
@@ -51,16 +54,16 @@ export function planModel(inp:PlanInput){
   const teamOk=(kind:string,x:any)=>{if(ALL)return true;const t=teamOf(kind,x);return !t||t===team}
   const wtOk=(kind:string,x:any)=>wt==='all'||wtOf(kind,x)===wt
   const shown=(kind:string,x:any)=>teamOk(kind,x)&&wtOk(kind,x)
-  const withItsEpic=(i:any)=>{const e=i.epic_id&&epicById(i.epic_id);return !!e&&work(e)&&(qkOf('item',i)||null)===(qkOf('epic',e)||null)&&(open(e)||!open(i))}
+  const withItsEpic=(i:any)=>{const e=i.epic_id&&epicById(i.epic_id);return !!e&&work(e)&&(qkOf('item',i)||null)===(qkOf('epic',e)||null)}
   type Entry={kind:'item'|'epic'|'project',x:any,qk:string|null}
   const ent=(kind:any,x:any):Entry=>({kind,x,qk:qkOf(kind,x)})
   const rank=(a:Entry,b:Entry)=>(a.x.manual_rank??1e9)-(b.x.manual_rank??1e9)||(PRI[a.x.priority]||9)-(PRI[b.x.priority]||9)||(a.x.created_at||'').localeCompare(b.x.created_at||'')
-  // Closed work isn't in the plan (it's on the Done tab)
-  const planned:Entry[]=[...epics.filter((e:any)=>open(e)&&qkOf('epic',e)&&shown('epic',e)).map((e:any)=>ent('epic',e)),
-    ...items.filter((i:any)=>open(i)&&qkOf('item',i)&&!withItsEpic(i)&&shown('item',i)).map((i:any)=>ent('item',i))].sort(rank)
-  const inits:Entry[]=projects.filter((p:any)=>!p.sustain_quarter&&work(p)&&!INIT_DONE.includes(p.status)&&(ALL||!p.team||p.team===team)&&wtOk('project',p)).map((p:any)=>ent('project',p))
+  // Closed work stays in the plan with its status, as on the board
+  const planned:Entry[]=[...epics.filter((e:any)=>kept(e)&&qkOf('epic',e)&&shown('epic',e)).map((e:any)=>ent('epic',e)),
+    ...items.filter((i:any)=>kept(i)&&qkOf('item',i)&&!withItsEpic(i)&&shown('item',i)).map((i:any)=>ent('item',i))].sort(rank)
+  const inits:Entry[]=projects.filter((p:any)=>!p.sustain_quarter&&kept(p)&&(ALL||!p.team||p.team===team)&&wtOk('project',p)).map((p:any)=>ent('project',p))
   const storiesOf=(e:any)=>items.filter((i:any)=>i.epic_id===e.id)
-  const ptsOf=(en:Entry):number=>en.kind==='item'?(EFFORT_POINTS[en.x.effort]||0)
+  const ptsOf=(en:Entry):number=>en.kind!=='project'&&!open(en.x)?0:en.kind==='item'?(EFFORT_POINTS[en.x.effort]||0)
     :en.kind==='project'?items.filter((i:any)=>i.parent_project===en.x.name&&open(i)).reduce((s:number,i:any)=>s+(EFFORT_POINTS[i.effort]||0),0)
     :(EFFORT_POINTS[en.x.effort]||storiesOf(en.x).filter(open).reduce((s:number,i:any)=>s+(EFFORT_POINTS[i.effort]||0),0))
   const pts=(list:Entry[])=>list.reduce((s,en)=>s+ptsOf(en),0)
@@ -73,7 +76,7 @@ export function planModel(inp:PlanInput){
     if(en.kind==='project')return{kind:'initiative',name:x.name,team:shortOf(x.team),release:o.release&&x.release_month?fmtMonthKey(x.release_month):null,prd:x.prd_status||null,design:x.design_status||null}
     const home=homeOf(en.kind,x),bk=bucketOf(en.kind,x)
     return{prd:x.prd_status||null,design:x.design_status||null,kind:en.kind==='epic'?'epic':x.request_type==='Bug'?'bug':'story',name:x.name,ref:jiraKeyOf(x)||undefined,team:shortOf(teamOf(en.kind,x)),wt:WTS[wtOf(en.kind,x)],priority:[x.priority,x.request_type==='Bug'?x.severity:null].filter(Boolean).join(' · ')||null,
-      home:home?`◈ ${home.name}`:bk?`Tech debt · ${bk.name}`:null,release:o.release&&x.release_month?fmtMonthKey(x.release_month):null,quarter:o.quarter&&en.qk?en.qk.replace('-',' '):null}
+      home:home?`◈ ${home.name}`:bk?`Tech debt · ${bk.name}`:null,status:open(x)?null:x.status||null,release:o.release&&x.release_month?fmtMonthKey(x.release_month):null,quarter:o.quarter&&en.qk?en.qk.replace('-',' '):null}
   }
   // Release view range: the months of the quarters shown through the quarter after
   const relMonths:string[]=[];for(let n=0;n<15;n++){const[y,m]=quarters[0].months[0].split('-').map(Number);const a=y*12+m-1+n;relMonths.push(`${Math.floor(a/12)}-${pad(a%12+1)}`)}
@@ -169,7 +172,7 @@ export function planModel(inp:PlanInput){
     const order=(i:any)=>TERMINAL.includes(i.status)?0:i.status==='Ready to Release'?1:NOT_STARTED.includes(i.status)?3:2
     const byState=(a:any,b:any)=>order(a)-order(b)||String(a.item_id||'').localeCompare(String(b.item_id||''))
     const initCards:PlanCard[]=[...groups.values()].sort((a,b)=>Number(b.goLive)-Number(a.goLive)||a.p.name.localeCompare(b.p.name)).map(({p,goLive,epics:eps,stories:sts})=>({
-      ...toCard(ent('project',p),{release:true}),status:goLive&&p.release_month?'GO-LIVE':p.status||null,
+      ...toCard(ent('project',p),{release:true}),status:goLive&&p.release_month?(open(p)?'GO-LIVE':`GO-LIVE · ${p.status}`):p.status||null,
       pid:p.id,...roll([...eps.flatMap(storiesFor),...sts]),
       children:[...eps.map((e:any)=>{const ss=storiesFor(e).sort(byState),n=ss.length;return{kind:'epic' as const,name:e.name+(partOf?partOf(e):''),status:e.status||'',note:n?`${n} stor${n===1?'y':'ies'}`:'',
         ...roll(ss),release:e.release_month?fmtMonthKey(e.release_month):null,priority:e.priority||null,kids:ss.map(kid)}}),...sts.sort(byState).map(kid)]}))
@@ -261,7 +264,7 @@ export function planModel(inp:PlanInput){
   // PRD and Design readiness of the work planned in the quarters shown: initiatives worked or
   // going live in each quarter, and open epics, stories and bugs planned there
   const readiness=quarters.map(qi=>({qi,rows:[
-    ...inits.filter(en=>en.qk===qi.qk||(!en.qk&&qi.months.includes(en.x.release_month))).map(en=>({kind:'Initiative',x:en.x,home:'',team:shortOf(en.x.team)})),
+    ...inits.filter(en=>open(en.x)&&(en.qk===qi.qk||(!en.qk&&qi.months.includes(en.x.release_month)))).map(en=>({kind:'Initiative',x:en.x,home:'',team:shortOf(en.x.team)})),
     ...planned.filter(en=>en.qk===qi.qk&&open(en.x)).map(en=>({kind:en.kind==='epic'?'Epic':en.x.request_type==='Bug'?'Bug':'Story',x:en.x,home:homeOf(en.kind,en.x)?.name||bucketOf(en.kind,en.x)?.name||'No initiative',team:shortOf(teamOf(en.kind,en.x))}))]}))
   // Epics and what's in them, for conversations about what's in the plan and what isn't:
   // every open epic (team and work type as chosen) with all its stories and bugs, each marked
