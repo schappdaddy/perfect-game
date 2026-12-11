@@ -6755,7 +6755,7 @@ function SprintsTab({items,setItems,projects,projectRoles,people,setPeople,roles
                   </span>
                   {stats.perPerson.some((p:any)=>p.over)&&
                     <span title="See Alerts panel" style={{marginLeft:'auto',fontSize:9,color:'#E74C3C',fontWeight:700,border:'1px solid #E74C3C',borderRadius:8,padding:'1px 7px'}}>⚠ see alerts</span>}
-                  {stats.projectRisks.length>0&&
+                  {stats.projectRisks.length>0&&!lockSections&&
                     <span title="See the Planned-for-this-timeframe panel below" style={{marginLeft:stats.perPerson.some((p:any)=>p.over)?6:'auto',fontSize:9,color:'#C8973A',fontWeight:700,border:'1px solid #C8973A',borderRadius:8,padding:'1px 7px'}}>📅 {stats.atRiskItems.length} to add</span>}
                 </div>
                 {roomDrill===sprint.id&&(
@@ -6823,7 +6823,7 @@ function SprintsTab({items,setItems,projects,projectRoles,people,setPeople,roles
                   </div>
                 ))}
 
-                {stats.atRiskItems.length>0&&!sprint.closed&&(()=>{
+                {stats.atRiskItems.length>0&&!sprint.closed&&!lockSections&&(()=>{
                   const riskGroups=groupByProject(stats.atRiskItems)
                   return(
                     <div style={{marginTop:14,paddingTop:10,borderTop:'1px dashed #3A4A5E'}}>
