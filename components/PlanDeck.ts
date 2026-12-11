@@ -218,14 +218,19 @@ export function planModel(inp:PlanInput){
       ts.forEach((sp:any,ix:number)=>{
         if(!(sp.start_date<=b&&sp.end_date>=a))return
         const its=items.filter((i:any)=>i.sprint_id===sp.id&&work(i)&&wtOk('item',i))
+        const eps=epics.filter((e:any)=>e.sprint_id===sp.id&&work(e)&&wtOk('epic',e))
+        const both=[...eps,...its]
+        const flagOf=(x:any)=>x.release_month===k?null:x.release_month?`Planned for ${fmtMonthKey(x.release_month)}`:'Not in the plan'
         cols.push({title:`${shortOf(t)} · ${sprintLabel(sp,ix+1)}`,sub:`${fmtDay(sp.start_date)} – ${fmtDay(sp.end_date)}${sp.closed?' · closed':''}`,
-          meta:[`${its.length} item${its.length!==1?'s':''} · ${its.reduce((s:number,i:any)=>s+(EFFORT_POINTS[i.effort]||0),0)} pts`],milestones:[],
-          cards:its.map((i:any)=>({...toCard(ent('item',i)),status:i.status,flag:i.release_month===k?null:i.release_month?`Planned for ${fmtMonthKey(i.release_month)}`:'Not in the plan'}))})
+          meta:[`${eps.length?`${eps.length} epic${eps.length!==1?'s':''} · `:''}${its.length} item${its.length!==1?'s':''} · ${both.reduce((s:number,i:any)=>s+(EFFORT_POINTS[i.effort]||0),0)} pts`],milestones:[],
+          cards:[...eps.map((e:any)=>({...toCard(ent('epic',e)),status:e.status,flag:flagOf(e)})),...its.map((i:any)=>({...toCard(ent('item',i)),status:i.status,flag:flagOf(i)}))]})
       })
     }
     const waiting=items.filter((i:any)=>open(i)&&!i.sprint_id&&i.release_month===k&&shown('item',i))
-    if(waiting.length)cols.unshift({title:'Not in a sprint yet',sub:`Planned for ${fmtMonthKey(k)}`,meta:[`${waiting.length} · ${waiting.reduce((s:number,i:any)=>s+(EFFORT_POINTS[i.effort]||0),0)} pts`],milestones:[],
-      cards:waiting.map((i:any)=>toCard(ent('item',i)))})
+    const waitingEpics=epics.filter((e:any)=>open(e)&&!e.sprint_id&&e.release_month===k&&shown('epic',e))
+    const wAll=[...waitingEpics,...waiting]
+    if(wAll.length)cols.unshift({title:'Not in a sprint yet',sub:`Planned for ${fmtMonthKey(k)}`,meta:[`${wAll.length} · ${wAll.reduce((s:number,i:any)=>s+(EFFORT_POINTS[i.effort]||0),0)} pts`],milestones:[],
+      cards:[...waitingEpics.map((e:any)=>toCard(ent('epic',e))),...waiting.map((i:any)=>toCard(ent('item',i)))]})
     return{label:`${fmtMonthKey(k)} release · ${releaseText(releases,k)} · sprints ${fmtDay(a)} – ${fmtDay(b)}`,cols}
   }).filter(s=>s.cols.length)
 
