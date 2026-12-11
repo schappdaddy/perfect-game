@@ -7017,19 +7017,59 @@ function SprintsTab({items,setItems,epics=[],setEpics,projects,projectRoles,peop
                       <span style={{color:'#5DADE2'}}>{r.inSprint.length} in a sprint</span><span style={{color:r.toPlan.length?'#E8B95A':'#7A8FA6'}}>{r.toPlan.length} to place</span>
                     </div>
                   </div>
-                  {open&&groupByProject(r.rows).map(([projName,rows]:any)=>(
-                    <div key={projName} style={{marginTop:6}}>
-                      <div style={{fontSize:9,fontWeight:700,color:'#C8D4E0',marginBottom:2,overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis'}}>{projName} <span style={{color:'#7A8FA6',fontWeight:400}}>({rows.length})</span></div>
-                      {rows.map((it:any)=>{const st=r.stateOf(it),done=st==='done'
-                        return(
-                          <div key={(it.__epic?'e':'i')+it.id} title={`${it.name}\n${it.status||'Backlog'}${st==='inSprint'?' · in '+r.sprintName(it):st==='toPlan'?' · not in a sprint that ends by '+(r.lock||r.date):''}`}
-                            style={{display:'flex',alignItems:'center',gap:5,fontSize:10,padding:'1px 0',opacity:done?0.55:1}}>
-                            <span style={{flexShrink:0}}>{keyChip(it)}</span>{epicTag(it)}
-                            <span style={{color:'#C8D4E0',flex:1,minWidth:0,overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis',textDecoration:done?'line-through':'none'}}>{it.name}</span>
-                            <span style={{color:st==='toPlan'?'#E8B95A':sc(it.status),fontSize:8.5,fontWeight:700,flexShrink:0}}>{st==='toPlan'&&!it.sprint_id?'⚠ ':''}{it.status||'Backlog'}</span>
-                          </div>)})}
-                    </div>
-                  ))}
+                  {open&&groupByProject(r.rows.map((x:any)=>({...x,__orig:x,
+                      // A story sits with its epic, under the epic's initiative
+                      parent_project:!x.__epic&&x.epic_id?(epicRows.find((e:any)=>e.id===x.epic_id)?.parent_project||x.parent_project):x.parent_project}))).map(([projName,grp]:any)=>{
+                    const rows=grp.map((x:any)=>x.__orig)
+                    // One line: key, name, status (indent: a story under its epic)
+                    const line=(it:any,indent=false)=>{const st=r.stateOf(it),done=st==='done'
+                      return(
+                        <div key={(it.__epic?'e':'i')+it.id} title={`${it.name}\n${it.status||'Backlog'}${st==='inSprint'?' · in '+r.sprintName(it):st==='toPlan'?' · not in a sprint that ends by '+(r.lock||r.date):''}`}
+                          style={{display:'flex',alignItems:'center',gap:5,fontSize:10,padding:'1px 0',paddingLeft:indent?12:0,opacity:done?0.55:1}}>
+                          <span style={{flexShrink:0}}>{keyChip(it)}</span>
+                          <span style={{color:'#C8D4E0',flex:1,minWidth:0,overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis',textDecoration:done?'line-through':'none'}}>{it.name}</span>
+                          <span style={{color:st==='toPlan'?'#E8B95A':sc(it.status),fontSize:8.5,fontWeight:700,flexShrink:0}}>{st==='toPlan'&&!it.sprint_id?'⚠ ':''}{it.status||'Backlog'}</span>
+                        </div>)}
+                    // Epics (in this release, or the epic of a story that is), each with its stories underneath
+                    const epicIds:string[]=[]
+                    for(const it of rows){const id=it.__epic?it.id:it.epic_id;if(id&&!epicIds.includes(id))epicIds.push(id)}
+                    const loose=rows.filter((it:any)=>!it.__epic&&!it.epic_id)
+                    const CANCEL=['Killed','Will Not Implement',"Won't Do",'Cancelled','Canceled']
+                    return(
+                      <div key={projName} style={{marginTop:7}}>
+                        <div style={{fontSize:9,fontWeight:700,color:'#C8D4E0',marginBottom:3,overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis'}}>{projName} <span style={{color:'#7A8FA6',fontWeight:400}}>({rows.length})</span></div>
+                        {epicIds.map(eid=>{
+                          const ep=rows.find((x:any)=>x.__epic&&x.id===eid)||epicRows.find((x:any)=>x.id===eid)
+                          if(!ep)return null
+                          const kids=rows.filter((x:any)=>!x.__epic&&x.epic_id===eid)
+                          // Completion: all of the epic's stories and bugs (any release), cancelled ones left out
+                          const all=items.filter((x:any)=>x.epic_id===eid&&!CANCEL.includes(x.status))
+                          const doneN=all.filter((x:any)=>ITEM_TERMINAL.includes(x.status)).length,readyN=all.filter((x:any)=>RELEASE_READY.includes(x.status)).length
+                          const pct=all.length?Math.round(doneN/all.length*100):(ITEM_TERMINAL.includes(ep.status)?100:0)
+                          const inRel=rows.includes(ep)
+                          return(
+                            <div key={'ep'+eid} style={{marginBottom:5,background:'rgba(176,124,224,0.05)',border:'1px solid rgba(176,124,224,0.22)',borderRadius:5,padding:'3px 5px'}}>
+                              <div title={`${ep.name}\n${ep.status||'Backlog'} · ${doneN} of ${all.length} stories done${readyN?`, ${readyN} ready to release`:''}${inRel?'':'\nThe epic itself is in another release; its stories below are in this one'}`}
+                                style={{display:'flex',alignItems:'center',gap:5,fontSize:10}}>
+                                <span style={{flexShrink:0}}>{keyChip(ep)}</span>{epicTag(ep)}
+                                <span style={{color:'#F4F6F8',fontWeight:700,flex:1,minWidth:0,overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis'}}>{ep.name}</span>
+                                {inRel&&<span style={{color:sc(ep.status),fontSize:8.5,fontWeight:700,flexShrink:0}}>{ep.status||'Backlog'}</span>}
+                              </div>
+                              <div style={{display:'flex',alignItems:'center',gap:6,margin:'3px 0 2px'}}>
+                                <div style={{flex:1,display:'flex',height:4,borderRadius:2,overflow:'hidden',background:'#1A2838'}}>
+                                  {all.length>0&&<div style={{width:`${doneN/all.length*100}%`,background:'#16A085'}}/>}
+                                  {all.length>0&&<div style={{width:`${readyN/all.length*100}%`,background:'#27AE60'}}/>}
+                                </div>
+                                <span style={{fontSize:8.5,color:pct===100?'#27AE60':'#C8D4E0',fontWeight:700,flexShrink:0}}>{pct}%</span>
+                                <span style={{fontSize:8.5,color:'#7A8FA6',flexShrink:0}}>{doneN}/{all.length} done</span>
+                              </div>
+                              {kids.map((k:any)=>line(k,true))}
+                            </div>)
+                        })}
+                        {loose.length>0&&epicIds.length>0&&<div style={{fontSize:8.5,color:'#7A8FA6',margin:'4px 0 1px'}}>Not in an epic</div>}
+                        {loose.map((it:any)=>line(it))}
+                      </div>)
+                  })}
                 </div>)
             })}
           </div>}
