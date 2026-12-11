@@ -30,6 +30,8 @@ function TeamTag({team}:{team?:string|null}){
   return <span title={team} style={{fontSize:9.5,fontWeight:800,color:c.fg,background:c.bg,borderRadius:10,padding:'1px 7px',flexShrink:0,letterSpacing:0.3}}>{teamShort(team)||team}</span>
 }
 const RT_ICON:any={'Tech Debt':'🔧','Enhancement':'✨','Bug':'🐞'}
+// Issue types the planning board can filter on
+const ISSUE_TYPES=[{k:'initiative',l:'◈ Initiative',c:KIND_CLR.initiative},{k:'epic',l:'◆ Epic',c:KIND_CLR.epic},{k:'story',l:'▪ Story',c:KIND_CLR.story},{k:'bug',l:'🐞 Bug',c:'#E74C3C'},{k:'milestone',l:'◇ Milestone',c:KIND_CLR.milestone}]
 const pad=(n:number)=>String(n).padStart(2,'0')
 
 export const monthKeyOf=(d:Date)=>`${d.getFullYear()}-${pad(d.getMonth()+1)}`
@@ -207,6 +209,9 @@ export function QuarterPlanner({items,setItems,projects,setProjects,epics=[],set
   const [mode,setModeS]=useState<'quarters'|'releases'>(()=>pref('pg_plan_mode','quarters'))
   const [hideNoRel,setHideNoRelS]=useState<boolean>(()=>pref('pg_plan_hide_norel2',false))
   const [noInitOnly,setNoInitOnly]=useState(false) // only work with no initiative
+  // Issue types shown on the board and in the side panel (the legend chips toggle them)
+  const [types,setTypesS]=useState<string[]>(()=>{const v=pref('pg_plan_types',null);return Array.isArray(v)&&v.length?v:ISSUE_TYPES.map(t=>t.k)})
+  const setTypes=(v:string[])=>{setTypesS(v);save('pg_plan_types',v)}
   const [poolGroup,setPoolGroupS]=useState<boolean>(()=>pref('pg_plan_poolgroup',true)) // backlog by initiative, or in rank order
   const setPoolGroup=(v:boolean)=>{setPoolGroupS(v);save('pg_plan_poolgroup',v)}
   const wtF:string=workType // the Backlog's work type tab: 'all' | 'new' | 'sustain' | 'saas'
@@ -265,16 +270,19 @@ export function QuarterPlanner({items,setItems,projects,setProjects,epics=[],set
   // The Backlog's work type tab (All, New, Sustain, SaaS deliverable) applies to the whole board
   const wtOf=(kind:string,x:any)=>kind==='project'?workTypeOfProject(x):kind==='epic'?epicWorkTypeOf(x):workTypeOf(x)
   const wtOk=(kind:string,x:any)=>wtF==='all'||wtOf(kind,x)===wtF
-  // A story is planned with its epic (same quarter), so it isn't listed on its own
-  const withItsEpic=(i:any)=>{const e=i.epic_id&&epicById(i.epic_id);return !!e&&(e.space||'work')==='work'&&(qkOf('item',i)||null)===(qkOf('epic',e)||null)}
+  const typeOn=(t:string)=>types.includes(t)
+  const typeOk=(kind:string,x:any)=>typeOn(kind==='project'?'initiative':kind==='epic'?'epic':isBug(x)?'bug':'story')
+  // A story is planned with its epic (same quarter), so it isn't listed on its own (unless
+  // epics are filtered out: then stories are listed on their own)
+  const withItsEpic=(i:any)=>{const e=typeOn('epic')&&i.epic_id&&epicById(i.epic_id);return !!e&&(e.space||'work')==='work'&&(qkOf('item',i)||null)===(qkOf('epic',e)||null)}
   const shown=(kind:string,x:any)=>teamOk(kind,x)&&wtOk(kind,x)&&(!noInitOnly||!homeOf(kind,x))
   // The backlog: all open epics and stories with no quarter yet
-  const pool:Entry[]=[...(epics as any[]).filter(e=>open(e)&&!qkOf('epic',e)&&(poolTeam||ALL?teamOk('epic',e):true)&&wtOk('epic',e)&&(!noInitOnly||!homeOf('epic',e))).map(e=>ent('epic',e)),
-    ...(items as any[]).filter(i=>open(i)&&!qkOf('item',i)&&!withItsEpic(i)&&(poolTeam||ALL?teamOk('item',i):true)&&wtOk('item',i)&&(!noInitOnly||!homeOf('item',i))).map(i=>ent('item',i))].sort(rank)
+  const pool:Entry[]=[...(epics as any[]).filter(e=>typeOk('epic',e)&&open(e)&&!qkOf('epic',e)&&(poolTeam||ALL?teamOk('epic',e):true)&&wtOk('epic',e)&&(!noInitOnly||!homeOf('epic',e))).map(e=>ent('epic',e)),
+    ...(items as any[]).filter(i=>typeOk('item',i)&&open(i)&&!qkOf('item',i)&&!withItsEpic(i)&&(poolTeam||ALL?teamOk('item',i):true)&&wtOk('item',i)&&(!noInitOnly||!homeOf('item',i))).map(i=>ent('item',i))].sort(rank)
   // Everything with a quarter
   // Closed work stays on the board with its status
-  const planned:Entry[]=[...(epics as any[]).filter(e=>kept(e)&&qkOf('epic',e)&&shown('epic',e)).map(e=>ent('epic',e)),
-    ...(items as any[]).filter(i=>kept(i)&&qkOf('item',i)&&!withItsEpic(i)&&shown('item',i)).map(i=>ent('item',i))].sort(rank)
+  const planned:Entry[]=[...(epics as any[]).filter(e=>typeOk('epic',e)&&kept(e)&&qkOf('epic',e)&&shown('epic',e)).map(e=>ent('epic',e)),
+    ...(items as any[]).filter(i=>typeOk('item',i)&&kept(i)&&qkOf('item',i)&&!withItsEpic(i)&&shown('item',i)).map(i=>ent('item',i))].sort(rank)
   // Releases view: an epic appears in every release its stories ship in, with just those
   // stories ("Part 1 of 2", "completes epic"). Stories with no release of their own ship with
   // the epic's final part. An epic shipping in one release is a single card as before.
@@ -335,16 +343,19 @@ export function QuarterPlanner({items,setItems,projects,setProjects,epics=[],set
         </div>
       </div>)
   }
-  const relOf=(en:Entry)=>en.relMonth!==undefined?en.relMonth:(en.x.release_month||null)
+  // A story with no release of its own ships with its epic (seen when epics are filtered out)
+  const relOf=(en:Entry)=>en.relMonth!==undefined?en.relMonth:(en.x.release_month||(en.kind==='item'&&en.x.epic_id?epicById(en.x.epic_id)?.release_month:null)||null)
   const plannedEpicIds=new Set(planned.filter(en=>en.kind==='epic').map(en=>en.x.id))
   const relPlanned:Entry[]=[...planned.filter(en=>en.kind!=='epic'&&!(en.x.epic_id&&plannedEpicIds.has(en.x.epic_id))),...planned.filter(en=>en.kind==='epic').flatMap(epicParts)].sort(rank)
   // Initiatives go live in a release
   const INIT_DONE=CLOSED_STATUSES
-  const inits=(projects as any[]).filter(p=>!p.sustain_quarter&&(p.space||'work')==='work'&&!INIT_DONE.includes(p.status)&&(ALL||!poolTeam||!p.team||p.team===team)&&wtOk('project',p))
+  // The side panel only lists initiatives not on the board yet: in the Releases view, ones with
+  // no go-live release; in the Quarters view, ones with no quarter and no release
+  const inits=(projects as any[]).filter(p=>typeOn('initiative')&&!p.release_month&&(mode==='releases'||!p.plan_quarter)&&!p.sustain_quarter&&(p.space||'work')==='work'&&!INIT_DONE.includes(p.status)&&(ALL||!poolTeam||!p.team||p.team===team)&&wtOk('project',p))
     .sort((a,b)=>(a.start_date||'9999').localeCompare(b.start_date||'9999')||a.name.localeCompare(b.name))
   // On the board, closed initiatives stay in their quarter and release (the Initiatives list
   // to plan from has open ones only)
-  const initEntries:Entry[]=(projects as any[]).filter(p=>!p.sustain_quarter&&kept(p)&&(ALL||!poolTeam||!p.team||p.team===team)&&wtOk('project',p))
+  const initEntries:Entry[]=(projects as any[]).filter(p=>typeOn('initiative')&&!p.sustain_quarter&&kept(p)&&(ALL||!poolTeam||!p.team||p.team===team)&&wtOk('project',p))
     .sort((a,b)=>(a.start_date||'9999').localeCompare(b.start_date||'9999')||a.name.localeCompare(b.name)).map(p=>ent('project',p))
   const ptsOf=(en:Entry):number=>en.part?en.part.stories.filter(open).reduce((s:number,i:any)=>s+(EFFORT_POINTS[i.effort]||0),0)
     :en.kind==='item'?(open(en.x)?EFFORT_POINTS[en.x.effort]||0:0)
@@ -517,6 +528,7 @@ export function QuarterPlanner({items,setItems,projects,setProjects,epics=[],set
   const msOptions=(projects as any[]).filter(p=>(p.space||'work')==='work'&&!isClosedStatus(p.status)&&(ALL||!p.team||p.team===team)).sort((a,b)=>a.name.localeCompare(b.name))
   const msBlock=(col:string,a:string,b:string)=>{
     const list=msIn(a,b),f=msForm?.col===col?msForm:null
+    if(!typeOn('milestone'))return null
     return(
       <div style={{display:'flex',flexDirection:'column',gap:4,margin:'8px 8px 0',padding:'6px 8px',borderRadius:6,background:'rgba(176,124,224,0.10)',border:`1px solid rgba(176,124,224,0.45)`,borderLeft:`3px solid ${KIND_CLR.milestone}`}}>
         <div style={{display:'flex',alignItems:'center',gap:6}}>
@@ -667,9 +679,20 @@ export function QuarterPlanner({items,setItems,projects,setProjects,epics=[],set
           style={{display:'inline-flex',alignSelf:'flex-start',alignItems:'center',gap:4,fontSize:9.5,fontWeight:800,color:'#E8B95A',border:'1px solid rgba(232,185,90,0.5)',background:'rgba(232,185,90,0.1)',borderRadius:4,padding:'1px 6px'}}>
           {later?'⏩ Later':'⏪ Earlier'} than its epic · epic is {String(qkOf('epic',ep)).split('-')[1]}</div>
       })()}
-      {o.grouped?(ep&&!isEpic?<div style={{fontSize:10,color:KIND_CLR.epic}}>◆ in epic {ep.name}</div>:null):home?<div style={{fontSize:10,color:'#C8973A',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap' as const}}>◈ {home.name}{ep?` › ${ep.name}`:''}</div>
-        :bk?<div style={{fontSize:10,color:'#8FA6BC'}}>🔧 {bk.name}</div>
-        :isTechDebt(en.kind,x)?<div title="Tech debt with no initiative: planning it into a quarter files it under that quarter's Tech Debt initiative" style={{fontSize:10,color:'#8FA6BC'}}>🔧 Tech debt · no initiative</div>:null}
+      {(()=>{
+        // Its parents: a story shows its initiative and epic, an epic its initiative. A story's
+        // initiative is its own, or else its epic's (a Tech Debt initiative shows as such).
+        const ell={overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap' as const,fontSize:10}
+        const ini=home||(ep?homeOf('epic',ep):null),tdb=!ini?(bk||(ep?bucketOf('epic',ep):null)):null
+        return <div style={{display:'flex',flexDirection:'column',gap:1,minWidth:0}}>
+          {ini?<div title={`Initiative: ${ini.name}`} style={{...ell,color:KIND_CLR.initiative}}>◈ {ini.name}</div>
+            :tdb?<div title={`Tech Debt initiative: ${tdb.name}`} style={{...ell,color:'#8FA6BC'}}>🔧 {tdb.name}</div>
+            :isTechDebt(en.kind,x)?<div title="Tech debt with no initiative: planning it into a quarter files it under that quarter's Tech Debt initiative" style={{...ell,color:'#8FA6BC'}}>🔧 Tech debt · no initiative</div>
+            :<div style={{...ell,color:'#4A5D72'}}>◈ No initiative</div>}
+          {!isEpic&&(ep?<div title={`Epic: ${ep.name}`} style={{...ell,color:KIND_CLR.epic,paddingLeft:8}}>↳ ◆ {ep.name}</div>
+            :<div style={{...ell,color:'#4A5D72',paddingLeft:8}}>↳ ◆ No epic</div>)}
+        </div>
+      })()}
       {o.relPicker&&qi&&(
         <div onClick={e=>e.stopPropagation()} style={{display:'flex',alignItems:'center',gap:5}}>
           <span style={{fontSize:11}}>📦</span>
@@ -797,9 +820,12 @@ export function QuarterPlanner({items,setItems,projects,setProjects,epics=[],set
         {mode==='releases'&&<label style={{marginLeft:'auto',display:'flex',alignItems:'center',gap:5,fontSize:11,color:'#7A8FA6',cursor:'pointer'}} title="Hide months marked as having no release (e.g. code freeze)">
           <input type="checkbox" checked={hideNoRel} onChange={e=>setHideNoRel(e.target.checked)} style={{accentColor:'#C8973A'}}/>Hide months with no release
         </label>}
-        <span style={{display:'flex',gap:10,alignItems:'center',fontSize:10.5,fontWeight:700,marginLeft:mode==='releases'?0:'auto'}}>
-          <span style={{color:KIND_CLR.initiative}}>◈ Initiative</span><span style={{color:KIND_CLR.epic}}>◆ Epic</span>
-          <span style={{color:KIND_CLR.story}}>▪ Story</span><span style={{color:'#E74C3C'}}>🐞 Bug</span><span style={{color:KIND_CLR.milestone}}>◇ Milestone</span>
+        <span title="Issue types: click to show or hide each one on the board and in the side panel" style={{display:'flex',gap:4,alignItems:'center',fontSize:10.5,fontWeight:700,marginLeft:mode==='releases'?0:'auto'}}>
+          <span style={{fontSize:10,color:'#7A8FA6',fontWeight:600,marginRight:2}}>Show</span>
+          {ISSUE_TYPES.map(t=>{const on=typeOn(t.k);return(
+            <button key={t.k} onClick={()=>setTypes(on?types.filter(k=>k!==t.k):[...types,t.k])} title={on?`Hide ${t.k}s`:`Show ${t.k}s`}
+              style={{background:on?'rgba(255,255,255,0.06)':'transparent',color:on?t.c:'#4A5D72',border:`1px solid ${on?t.c+'88':'#243447'}`,borderRadius:10,fontSize:10.5,fontWeight:700,padding:'2px 8px',cursor:'pointer',textDecoration:on?undefined:'line-through'}}>{t.l}</button>)})}
+          {types.length<ISSUE_TYPES.length&&<button onClick={()=>setTypes(ISSUE_TYPES.map(t=>t.k))} style={{background:'transparent',color:'#7A8FA6',border:'none',fontSize:10,cursor:'pointer',textDecoration:'underline'}}>All</button>}
         </span>
         <button onClick={()=>setAudit(true)} title="PRD and Design approvals of the work planned in view: the gaps, and every change" style={{...btn,color:'#27AE60',border:'1px solid rgba(39,174,96,0.5)',fontWeight:700}}>✓ Readiness</button>
         <button onClick={()=>setMgr(true)} style={btn}>📦 Release dates</button>
@@ -880,7 +906,7 @@ export function QuarterPlanner({items,setItems,projects,setProjects,epics=[],set
           </div>
         ):(
           <div style={{flex:1,display:'grid',gridTemplateColumns:`minmax(200px,1fr) ${relCols.map(k=>isBlocked(k)&&![...relPlanned,...initEntries].some(en=>(en.kind==='project'?en.x.release_month:relOf(en))===k)?'84px':'minmax(210px,1fr)').join(' ')}`,gap:8,padding:12,minHeight:0,overflowX:'auto'}}>
-            {(()=>{const list=planned.filter(en=>!en.x.release_month&&shownQks.has(en.qk as string));return(
+            {(()=>{const list=planned.filter(en=>!relOf(en)&&shownQks.has(en.qk as string));return(
               <div onDragOver={e=>{e.preventDefault();setOver('r:none')}} onDragLeave={()=>setOver(o=>o==='r:none'?null:o)} onDrop={e=>{e.preventDefault();dropOnRelease(null)}} style={colBox('r:none',false)}>
                 <div style={colHead}>
                   <div style={{fontSize:12,fontWeight:800,color:'#F4F6F8'}}>Planned, not in a release yet</div>
