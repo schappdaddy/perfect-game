@@ -6638,6 +6638,16 @@ function SprintsTab({items,setItems,epics=[],setEpics,projects,projectRoles,peop
   const todayStr=localISO(new Date())
   const lockOf=(k:string)=>scopeLockOf(releases,k)||null
   const sprintById=(id:any)=>sprints.find((s:any)=>s.id===id)
+  // A story with no release of its own belongs to its epic's release, or else its initiative's,
+  // so nothing planned through its parent slips past the scope-lock check.
+  const relSrc=(it:any):{k:string|null,from:string|null}=>{
+    if(it.release_month)return{k:it.release_month,from:null}
+    if(!it.__epic&&it.epic_id){const e=(epics as any[]).find((x:any)=>x.id===it.epic_id);if(e?.release_month)return{k:e.release_month,from:'epic'}}
+    const pr=it.__epic?projects.find((p:any)=>p.id===it.project_id):projects.find((p:any)=>p.name===it.parent_project)
+    if(pr?.release_month)return{k:pr.release_month,from:'initiative'}
+    return{k:null,from:null}
+  }
+  const relOf=(it:any)=>relSrc(it).k
   const needsWork=(it:any,lock:string)=>{
     if(it.team!==team||isReleaseReady(it)||ITEM_TERMINAL.includes(it.status))return false
     const sp=it.sprint_id?sprintById(it.sprint_id):null
@@ -6655,6 +6665,7 @@ function SprintsTab({items,setItems,epics=[],setEpics,projects,projectRoles,peop
                   <div key={it.id} style={{display:'flex',alignItems:'center',gap:6,fontSize:11,padding:'5px 0 5px 13px',borderBottom:'1px solid #1A2838'}}>
                     <span style={{minWidth:72,flexShrink:0,display:'inline-flex'}}>{keyChip(it)}</span>
                     {epicTag(it)}
+                    {lock&&relSrc(it).from&&<span title={`No release of its own: counted in its ${relSrc(it).from}'s release. Set its release on the Planning board to be explicit.`} style={{fontSize:8,color:'#7A8FA6',border:'1px dashed #3A4A5E',borderRadius:4,padding:'0 4px',flexShrink:0,whiteSpace:'nowrap' as const}}>release via {relSrc(it).from}</span>}
                     <span style={{color:'#F4F6F8',flex:1,overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis'}}>{rt(it.request_type)} {it.name}</span>
                     {ready?null:committed?(
                       <span title={`Already committed on Roadmap: ${it.start_date} – ${it.end_date}`} style={{color:'#5DADE2',fontSize:9,fontWeight:700,whiteSpace:'nowrap' as const,border:'1px solid #5DADE2',borderRadius:4,padding:'0 5px'}}>📅 Committed</span>
@@ -6676,8 +6687,9 @@ function SprintsTab({items,setItems,epics=[],setEpics,projects,projectRoles,peop
   const lockSections=(byRel&&poolScope==='locks')?(()=>{
     const out:any[]=[]
     const missed=poolItems.filter((it:any)=>{
-      if(!it.release_month||it.release_month>=relK)return false
-      const l=lockOf(it.release_month)||relEndOf(it.release_month)
+      const r=relOf(it)
+      if(!r||r>=relK)return false
+      const l=lockOf(r)||relEndOf(r)
       return l<todayStr&&needsWork(it,l)
     })
     if(missed.length)out.push({key:'missed',missed:true,title:'PAST ITS SCOPE LOCK — STILL NOT READY',sub:'Planned for an earlier release, the lock has passed and it isn\'t Ready to Release. Finish it or move it to a later release.',list:missed})
@@ -6688,8 +6700,10 @@ function SprintsTab({items,setItems,epics=[],setEpics,projects,projectRoles,peop
       const relName=`${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m-1]} ${y} release`
       out.push({key:k,lock:due,noLock:!lock,title:`🔒 DUE BY ${lock?'SCOPE LOCK '+due:'RELEASE '+due+' (no scope lock set)'} — ${relName.toUpperCase()}`,
         sub:`Planned for the ${relName} on the Planning boards, not in a sprint that ends by ${due}. Ready to Release work is listed too and just ships with the release.`,
-        list:poolItems.filter((it:any)=>it.release_month===k&&needsWork(it,due)),
-        ready:poolItems.filter((it:any)=>it.release_month===k&&it.team===team&&RELEASE_READY.includes(it.status))})
+        list:poolItems.filter((it:any)=>relOf(it)===k&&needsWork(it,due)),
+        ready:poolItems.filter((it:any)=>relOf(it)===k&&it.team===team&&RELEASE_READY.includes(it.status)),
+        // Everything this team has in the release (done work included), for the coverage check
+        total:poolItems.filter((it:any)=>relOf(it)===k&&it.team===team).length})
     }
     return out
   })():null
@@ -6819,6 +6833,8 @@ function SprintsTab({items,setItems,epics=[],setEpics,projects,projectRoles,peop
                             <button onClick={()=>placeItem(it,null)} title="Remove from sprint — sends it back to the backlog" style={{background:'none',border:'none',color:'#3A4A5E',fontSize:11,cursor:'pointer'}}>✕</button>
                           </div>
                           <div style={{fontSize:9,color:'#7A8FA6',marginTop:2}}>Epic: sized {it.effort||'M'}, no assigned days, so not counted in Demand</div>
+                          {(()=>{const loose=items.filter((x:any)=>x.epic_id===it.id&&!x.sprint_id&&!isReleaseReady(x)&&!ITEM_TERMINAL.includes(x.status))
+                            return loose.length>0&&<div style={{fontSize:9,color:'#E8B95A',marginTop:2}} title={loose.map((x:any)=>`${jiraKeyOf(x)||x.item_id} ${x.name}`).join('\n')}>⚠ {loose.length} open stor{loose.length!==1?'ies':'y'} under this epic {loose.length!==1?'aren\'t':'isn\'t'} in a sprint: {loose.map((x:any)=>jiraKeyOf(x)||x.item_id).join(', ')}</div>})()}
                         </div>
                       )
                       const myAsg=itemAssignments.filter((a:any)=>a.item_id===it.id)
@@ -6911,7 +6927,10 @@ function SprintsTab({items,setItems,epics=[],setEpics,projects,projectRoles,peop
           {lockSections&&lockSections.map((sec:any)=>(
             <div key={sec.key} style={{marginBottom:18}}>
               <div style={{fontSize:11,fontWeight:700,color:sec.missed?'#E74C3C':LOCK_CLR,letterSpacing:1,marginBottom:2}}>{sec.title} ({sec.list.length} to do{sec.ready?.length?` · ${sec.ready.length} ready`:''})</div>
-              <div style={{fontSize:9,color:'#7A8FA6',marginBottom:8,lineHeight:1.4}}>{sec.sub}</div>
+              <div style={{fontSize:9,color:'#7A8FA6',marginBottom:4,lineHeight:1.4}}>{sec.sub}</div>
+              {!sec.missed&&<div style={{fontSize:11,fontWeight:700,marginBottom:8,color:sec.list.length?'#E8B95A':'#27AE60'}}>{sec.list.length
+                ?`⚠ ${sec.list.length} of ${sec.total} planned for this release not covered yet: each needs a sprint that ends by ${sec.lock}, or to reach Ready to Release`
+                :`✓ All ${sec.total} planned for this release are covered (done, Ready to Release, or in a sprint that ends by ${sec.lock})`}</div>}
               {sec.list.length===0&&!sec.ready?.length&&<div style={{fontSize:11,color:'#7A8FA6',fontStyle:'italic',marginBottom:6}}>Nothing at risk for this lock: everything planned is in a sprint that ends in time.</div>}
               {groupByProject([...sec.list,...(sec.ready||[])]).map(([projName,groupItems]:any)=>{
                 const proj=projects.find((p:any)=>p.name===projName)
