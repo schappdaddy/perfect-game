@@ -6623,25 +6623,29 @@ function SprintsTab({items,setItems,projects,projectRoles,people,setPeople,roles
     // Lock view: any open sprint of the team that's still running, so next release's work can be placed too
     const opts=(lock?allTeamSprints.filter((s:any)=>s.end_date>=todayStr):teamSprints).filter((s:any)=>!s.closed&&s.id!==cur?.id)
     const committed=!!(it.start_date&&it.end_date)
+    // Ready to Release is done apart from going out: it just ships with its release, no sprint needed
+    const ready=!!lock&&RELEASE_READY.includes(it.status)
                   return(
                   <div key={it.id} style={{display:'flex',alignItems:'center',gap:6,fontSize:11,padding:'5px 0 5px 13px',borderBottom:'1px solid #1A2838'}}>
                     <span style={{minWidth:72,flexShrink:0,display:'inline-flex'}}>{jiraKeyOf(it)?<JiraChip kind="item" x={it} compact add size={9} apply={(f:any)=>setItems((p:any[])=>p.map((r:any)=>r.id===it.id?{...r,...f}:r))}/>:<span title="No Jira link yet" style={{color:'#7A8FA6',fontFamily:'monospace',fontSize:9}}>{it.item_id}</span>}</span>
                     <span style={{color:'#F4F6F8',flex:1,overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis'}}>{rt(it.request_type)} {it.name}</span>
-                    {committed?(
+                    {ready?null:committed?(
                       <span title={`Already committed on Roadmap: ${it.start_date} – ${it.end_date}`} style={{color:'#5DADE2',fontSize:9,fontWeight:700,whiteSpace:'nowrap' as const,border:'1px solid #5DADE2',borderRadius:4,padding:'0 5px'}}>📅 Committed</span>
                     ):(
                       <span title="Not yet committed to any dates" style={{color:'#3A4A5E',fontSize:9,fontStyle:'italic',whiteSpace:'nowrap' as const}}>uncommitted</span>
                     )}
                     <span style={{color:sc(it.status),fontSize:9,fontWeight:700,whiteSpace:'nowrap' as const}}>{it.status}</span>
                     <span style={{color:'#7A8FA6',fontSize:9,border:'1px solid #243447',borderRadius:4,padding:'0 5px',flexShrink:0}}>{it.effort||'M'}</span>
+                    {ready?<span title="Ready to Release: it ships with this release, nothing to plan into a sprint" style={{color:'#27AE60',fontSize:9,fontWeight:700,whiteSpace:'nowrap' as const,border:'1px solid #27AE60',borderRadius:4,padding:'0 5px'}}>✓ Ships with the release</span>:<>
                     {cur&&<span title={`In ${sprintLabel(cur,sprintNo(cur))}, which ends ${cur.end_date}${lock?', after the scope lock':''}`} style={{color:'#E8B95A',fontSize:9,fontWeight:700,whiteSpace:'nowrap' as const,border:'1px solid #E8B95A',borderRadius:4,padding:'0 5px'}}>⚠ {sprintLabel(cur,sprintNo(cur))} ends {cur.end_date}</span>}
                     <select value="" onChange={e=>placeItem(it,e.target.value)} style={{fontSize:10,background:'#0D1B2A',border:'1px solid #243447',borderRadius:5,color:'#7A8FA6',padding:'3px 5px'}}>
                       <option value="">{cur?'Move to sprint…':'+ Add to sprint…'}</option>
                       {opts.map((s:any)=><option key={s.id} value={s.id}>{sprintLabel(s,sprintNo(s))} ({s.start_date}){lock&&s.end_date>lock?' · ends after lock':''}</option>)}
-                    </select>
+                    </select></>}
                   </div>
     )
   }
+  const RELEASE_READY=['Ready to Release','Hypercare']
   const lockSections=(byRel&&poolScope==='locks')?(()=>{
     const out:any[]=[]
     const missed=items.filter((it:any)=>{
@@ -6656,8 +6660,9 @@ function SprintsTab({items,setItems,projects,projectRoles,people,setPeople,roles
       const[y,m]=k.split('-').map(Number)
       const relName=`${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m-1]} ${y} release`
       out.push({key:k,lock:due,noLock:!lock,title:`🔒 DUE BY ${lock?'SCOPE LOCK '+due:'RELEASE '+due+' (no scope lock set)'} — ${relName.toUpperCase()}`,
-        sub:`Planned for the ${relName} on the Planning boards, not Ready to Release yet, and not in a sprint that ends by ${due}.`,
-        list:items.filter((it:any)=>it.release_month===k&&needsWork(it,due))})
+        sub:`Planned for the ${relName} on the Planning boards, not in a sprint that ends by ${due}. Ready to Release work is listed too and just ships with the release.`,
+        list:items.filter((it:any)=>it.release_month===k&&needsWork(it,due)),
+        ready:items.filter((it:any)=>it.release_month===k&&it.team===team&&RELEASE_READY.includes(it.status))})
     }
     return out
   })():null
@@ -6864,10 +6869,10 @@ function SprintsTab({items,setItems,projects,projectRoles,people,setPeople,roles
 
           {lockSections&&lockSections.map((sec:any)=>(
             <div key={sec.key} style={{marginBottom:18}}>
-              <div style={{fontSize:11,fontWeight:700,color:sec.missed?'#E74C3C':LOCK_CLR,letterSpacing:1,marginBottom:2}}>{sec.title} ({sec.list.length})</div>
+              <div style={{fontSize:11,fontWeight:700,color:sec.missed?'#E74C3C':LOCK_CLR,letterSpacing:1,marginBottom:2}}>{sec.title} ({sec.list.length} to do{sec.ready?.length?` · ${sec.ready.length} ready`:''})</div>
               <div style={{fontSize:9,color:'#7A8FA6',marginBottom:8,lineHeight:1.4}}>{sec.sub}</div>
-              {sec.list.length===0&&<div style={{fontSize:11,color:'#7A8FA6',fontStyle:'italic',marginBottom:6}}>Nothing at risk for this lock: everything planned is Ready to Release or in a sprint that ends in time.</div>}
-              {groupByProject(sec.list).map(([projName,groupItems]:any)=>{
+              {sec.list.length===0&&!sec.ready?.length&&<div style={{fontSize:11,color:'#7A8FA6',fontStyle:'italic',marginBottom:6}}>Nothing at risk for this lock: everything planned is in a sprint that ends in time.</div>}
+              {groupByProject([...sec.list,...(sec.ready||[])]).map(([projName,groupItems]:any)=>{
                 const proj=projects.find((p:any)=>p.name===projName)
                 return(
                   <div key={projName} style={{marginBottom:10}}>
