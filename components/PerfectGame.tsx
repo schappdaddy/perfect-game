@@ -9,12 +9,13 @@ import { DependencyLayer, DepHandle, createDependency, deleteDependency, depKey 
 import { InlineSelect, InlineText, InlineDate, InlineEditStyles } from './InlineEdit'
 import { MilestoneTypeSelect } from './MilestoneTypes'
 import { JiraChip, jiraKeyOf } from './JiraLink'
+import { sprintLabel } from './SprintName'
 import { BACKLOG_COLS, useBacklogColumns, inColumnOrder } from './BacklogColumns'
 import { TagEditor, TagChips, useTags } from './Tags'
 import { IntakeBubble, useIntakeStages } from './Intake'
 import { parseSearch, matchSearch, SEARCH_FIELDS } from './PowerSearch'
 import { WORK_TYPE_KEYS, WT_LABEL, WT_COLOR, WorkTag, isWorkType, workTypeOfProject, capacityShare, REQUEST_TYPES, isBug, SEVERITIES, sevOf, BugTag, CLOSED_STATUSES, isClosed, isDroppedStatus, INITIATIVE_STATUSES, EPIC_STATUSES, STORY_STATUSES, STATUS_COLOR } from './WorkTypes'
-import { QuarterPlanner, ReleaseCalendar, ReleaseSelect, QuarterSelect, ReleasesManager, releaseOptions, releaseOf, releaseText, fmtMonthKey, LOCK_CLR, releaseEndFields } from './Releases'
+import { QuarterPlanner, ReleaseCalendar, ReleaseSelect, QuarterSelect, ReleasesManager, releaseOptions, releaseOf, releaseText, fmtMonthKey, LOCK_CLR, releaseEndFields, scopeLockOf, isReleaseReady } from './Releases'
 import { EpicRow, EpicPanel, epicProject, epicWorkType, convertStoryToEpic, convertEpicToStory, setEpicRelease } from './BacklogEpics'
 import { FullPlanButton } from './FullPlanExport'
 import TeamPrep from './TeamPrep'
@@ -3897,7 +3898,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
     // Labeled per TEAM, not just a bare ordinal — a shared date window might be CE's
     // 3rd sprint and OE's 1st at the same time, and a team with fewer sprints created
     // should never look like it has one it doesn't.
-    const label=sps.map((sp:any)=>`${teamAbbrev(sp.team)} Sprint ${ordinalOf(sp)}`).join(' · ')
+    const label=sps.map((sp:any)=>`${teamAbbrev(sp.team)} ${sprintLabel(sp,ordinalOf(sp))}`).join(' · ')
     return{key,start,end,ix,label}
   })
   // Local calendar date (toISOString would shift it a day for anyone east of UTC)
@@ -4523,7 +4524,7 @@ function Roadmap({items,setItems,projects,setProjects,milestones,setMilestones,t
                     const ord=teamSprintsSameTeam.findIndex((s:any)=>s.id===sp.id)+1
                     return(
                       <div key={sp.id} style={{marginBottom:8,paddingBottom:8,borderBottom:'1px solid #243447'}}>
-                        <div style={{fontSize:11,fontWeight:700,color:'#5DADE2',marginBottom:3}}>{sp.team} — Sprint {ord}</div>
+                        <div style={{fontSize:11,fontWeight:700,color:'#5DADE2',marginBottom:3}}>{sp.team} — {sprintLabel(sp,ord)}</div>
                         <div style={{fontSize:11,color:'#7A8FA6'}}>Demand <b style={{color:'#F4F6F8'}}>{stats.demand.toFixed(1)}d</b> · Supply <b style={{color:'#F4F6F8'}}>{stats.supply.toFixed(1)}d</b> · <span style={{color:stats.room<0?'#E74C3C':'#27AE60',fontWeight:700}}>{stats.room>=0?'+':''}{stats.room.toFixed(1)}d room</span></div>
                         {stats.projectRisks.length>0&&(
                           <div style={{fontSize:10,color:'#E74C3C',marginTop:3}}>⚠ {stats.atRiskItems.length} committed item{stats.atRiskItems.length!==1?'s':''} due this sprint not yet in the plan</div>
@@ -6414,6 +6415,7 @@ function Desk({items,setItems,projects,setProjects,milestones,setMilestones,task
 // ── DONE — history of completed projects and items ───────────────────────
 function SprintsTab({items,setItems,projects,projectRoles,people,setPeople,roles,sprints,setSprints,itemAssignments,setItemAssignments,releases=[]}:any){
   const [newSprintStart,setNewSprintStart]=useState<any>({})   // team -> date string, the "start a new sprint" input per column
+  const [newSprintName,setNewSprintName]=useState<any>({})     // team -> optional custom name for the new sprint
   const [assignOpen,setAssignOpen]=useState<any>(null)          // item.id currently showing its "+ assign person" mini-form
   const [assignPerson,setAssignPerson]=useState('')
   const [assignDays,setAssignDays]=useState('1')
@@ -6423,9 +6425,20 @@ function SprintsTab({items,setItems,projects,projectRoles,people,setPeople,roles
   async function createSprint(team:string,start:string){
     if(!start)return
     const end=localISO(new Date(new Date(start+'T12:00:00').getTime()+13*86400000))
-    const{data,error}=await supabase.from('sprints').insert({team,start_date:start,end_date:end}).select().single()
+    const name=(newSprintName[team]||'').trim()
+    const{data,error}=await supabase.from('sprints').insert({team,start_date:start,end_date:end,...(name?{name}:{})}).select().single()
     if(error){alert('Failed to create sprint: '+error.message);return}
-    if(data){setSprints((prev:any[])=>[...prev,data]);setNewSprintStart((p:any)=>({...p,[team]:''}))}
+    if(data){setSprints((prev:any[])=>[...prev,data]);setNewSprintStart((p:any)=>({...p,[team]:''}));setNewSprintName((p:any)=>({...p,[team]:''}))}
+  }
+  // Blank clears the custom name, so the sprint goes back to its auto label
+  async function renameSprint(sprint:any,name:string|null){
+    const prevName=sprint.name??null
+    setSprints((prev:any[])=>prev.map((s:any)=>s.id===sprint.id?{...s,name}:s))
+    const{error}=await supabase.from('sprints').update({name}).eq('id',sprint.id)
+    if(error){
+      setSprints((prev:any[])=>prev.map((s:any)=>s.id===sprint.id?{...s,name:prevName}:s))
+      alert('Failed to rename sprint: '+error.message)
+    }
   }
   async function deleteSprint(sprint:any){
     if(!confirm(`Delete this sprint? Any items placed in it will return to the backlog (their dates will clear).`))return
@@ -6449,7 +6462,7 @@ function SprintsTab({items,setItems,projects,projectRoles,people,setPeople,roles
     if(incomplete.length&&!nextSprint){
       if(!confirm(`${incomplete.length} incomplete item${incomplete.length!==1?'s are':' is'} still in this sprint, and there's no next sprint to roll them into. Continuing will send them back to the backlog (their dates will clear). Create the next sprint first if you'd rather carry them forward. Close anyway?`))return
     }else if(incomplete.length){
-      if(!confirm(`${incomplete.length} incomplete item${incomplete.length!==1?'s':''} will roll forward into Sprint ${myIx+2}. Close this sprint?`))return
+      if(!confirm(`${incomplete.length} incomplete item${incomplete.length!==1?'s':''} will roll forward into ${sprintLabel(nextSprint,myIx+2)}. Close this sprint?`))return
     }
     if(incomplete.length){
       const updates=incomplete.map((it:any)=>{
@@ -6557,10 +6570,10 @@ function SprintsTab({items,setItems,projects,projectRoles,people,setPeople,roles
   const nowKey=(()=>{const d=new Date();return `${d.getFullYear()}-${pad2(d.getMonth()+1)}`})()
   const relList=(releases as any[]).filter((r:any)=>!r.no_release).map((r:any)=>r.month).sort()
   const relEndOf=(k:string)=>{const r=(releases as any[]).find((x:any)=>x.month===k);if(r?.release_date)return r.release_date;const[y,m]=k.split('-').map(Number);return `${k}-${pad2(new Date(y,m,0).getDate())}`}
-  const [relK,setRelKS]=useState<string>(()=>{try{const v=localStorage.getItem('pg_sprint_rel');if(v)return v}catch{};return relList.find((k:string)=>relEndOf(k)>=localISO(new Date()))||'__all'})
+  const [relK,setRelKS]=useState<string>(()=>{try{const v=localStorage.getItem('pg_sprint_rel');if(v)return v}catch{};const td=localISO(new Date());return relList.find((k:string)=>(scopeLockOf(releases,k)||relEndOf(k))>=td)||relList.find((k:string)=>relEndOf(k)>=td)||'__all'})
   const setRelK=(v:string)=>{setRelKS(v);try{localStorage.setItem('pg_sprint_rel',v)}catch{}}
-  const [poolScope,setPoolScopeS]=useState<string>(()=>{try{return localStorage.getItem('pg_sprint_pool')||'release'}catch{return 'release'}})
-  const setPoolScope=(v:string)=>{setPoolScopeS(v);try{localStorage.setItem('pg_sprint_pool',v)}catch{}}
+  const [poolScope,setPoolScopeS]=useState<string>(()=>{try{return localStorage.getItem('pg_sprint_pool2')||'locks'}catch{return 'locks'}})
+  const setPoolScope=(v:string)=>{setPoolScopeS(v);try{localStorage.setItem('pg_sprint_pool2',v)}catch{}}
   const byRel=relK!=='__all'
   const relIx=relList.indexOf(relK)
   const relWinEnd=byRel?relEndOf(relK):null
@@ -6592,6 +6605,62 @@ function SprintsTab({items,setItems,projects,projectRoles,people,setPeople,roles
     })
   }
   const readyGroups=groupByProject(readyBacklog)
+  // "Due by scope lock": what the Planning boards put in a release has to be Ready to Release by
+  // its scope lock. Lists the selected release's lock, then the one after it, plus anything from an
+  // earlier release that's past its lock and still not ready. An item counts as covered only when
+  // it sits in a sprint that ends on or before the lock.
+  const todayStr=localISO(new Date())
+  const lockOf=(k:string)=>scopeLockOf(releases,k)||null
+  const sprintById=(id:any)=>sprints.find((s:any)=>s.id===id)
+  const needsWork=(it:any,lock:string)=>{
+    if(it.team!==team||isReleaseReady(it)||ITEM_TERMINAL.includes(it.status))return false
+    const sp=it.sprint_id?sprintById(it.sprint_id):null
+    return !sp||sp.end_date>lock
+  }
+  // One row of the pool. lock: the scope lock it's due by (lock view), which flags sprints that end too late.
+  const poolRow=(it:any,lock?:string)=>{
+    const cur=it.sprint_id?sprintById(it.sprint_id):null
+    // Lock view: any open sprint of the team that's still running, so next release's work can be placed too
+    const opts=(lock?allTeamSprints.filter((s:any)=>s.end_date>=todayStr):teamSprints).filter((s:any)=>!s.closed&&s.id!==cur?.id)
+    const committed=!!(it.start_date&&it.end_date)
+                  return(
+                  <div key={it.id} style={{display:'flex',alignItems:'center',gap:6,fontSize:11,padding:'5px 0 5px 13px',borderBottom:'1px solid #1A2838'}}>
+                    <span style={{minWidth:72,flexShrink:0,display:'inline-flex'}}>{jiraKeyOf(it)?<JiraChip kind="item" x={it} compact add size={9} apply={(f:any)=>setItems((p:any[])=>p.map((r:any)=>r.id===it.id?{...r,...f}:r))}/>:<span title="No Jira link yet" style={{color:'#7A8FA6',fontFamily:'monospace',fontSize:9}}>{it.item_id}</span>}</span>
+                    <span style={{color:'#F4F6F8',flex:1,overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis'}}>{rt(it.request_type)} {it.name}</span>
+                    {committed?(
+                      <span title={`Already committed on Roadmap: ${it.start_date} – ${it.end_date}`} style={{color:'#5DADE2',fontSize:9,fontWeight:700,whiteSpace:'nowrap' as const,border:'1px solid #5DADE2',borderRadius:4,padding:'0 5px'}}>📅 Committed</span>
+                    ):(
+                      <span title="Not yet committed to any dates" style={{color:'#3A4A5E',fontSize:9,fontStyle:'italic',whiteSpace:'nowrap' as const}}>uncommitted</span>
+                    )}
+                    <span style={{color:sc(it.status),fontSize:9,fontWeight:700,whiteSpace:'nowrap' as const}}>{it.status}</span>
+                    <span style={{color:'#7A8FA6',fontSize:9,border:'1px solid #243447',borderRadius:4,padding:'0 5px',flexShrink:0}}>{it.effort||'M'}</span>
+                    {cur&&<span title={`In ${sprintLabel(cur,sprintNo(cur))}, which ends ${cur.end_date}${lock?', after the scope lock':''}`} style={{color:'#E8B95A',fontSize:9,fontWeight:700,whiteSpace:'nowrap' as const,border:'1px solid #E8B95A',borderRadius:4,padding:'0 5px'}}>⚠ {sprintLabel(cur,sprintNo(cur))} ends {cur.end_date}</span>}
+                    <select value="" onChange={e=>placeItem(it,e.target.value)} style={{fontSize:10,background:'#0D1B2A',border:'1px solid #243447',borderRadius:5,color:'#7A8FA6',padding:'3px 5px'}}>
+                      <option value="">{cur?'Move to sprint…':'+ Add to sprint…'}</option>
+                      {opts.map((s:any)=><option key={s.id} value={s.id}>{sprintLabel(s,sprintNo(s))} ({s.start_date}){lock&&s.end_date>lock?' · ends after lock':''}</option>)}
+                    </select>
+                  </div>
+    )
+  }
+  const lockSections=(byRel&&poolScope==='locks')?(()=>{
+    const out:any[]=[]
+    const missed=items.filter((it:any)=>{
+      if(!it.release_month||it.release_month>=relK)return false
+      const l=lockOf(it.release_month)||relEndOf(it.release_month)
+      return l<todayStr&&needsWork(it,l)
+    })
+    if(missed.length)out.push({key:'missed',missed:true,title:'PAST ITS SCOPE LOCK — STILL NOT READY',sub:'Planned for an earlier release, the lock has passed and it isn\'t Ready to Release. Finish it or move it to a later release.',list:missed})
+    for(const k of [relK,relList[relIx+1]].filter(Boolean)){
+      const lock=lockOf(k)
+      const due=lock||relEndOf(k)
+      const[y,m]=k.split('-').map(Number)
+      const relName=`${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m-1]} ${y} release`
+      out.push({key:k,lock:due,noLock:!lock,title:`🔒 DUE BY ${lock?'SCOPE LOCK '+due:'RELEASE '+due+' (no scope lock set)'} — ${relName.toUpperCase()}`,
+        sub:`Planned for the ${relName} on the Planning boards, not Ready to Release yet, and not in a sprint that ends by ${due}.`,
+        list:items.filter((it:any)=>it.release_month===k&&needsWork(it,due))})
+    }
+    return out
+  })():null
   const allStats=teamSprints.map((sp:any)=>({sprint:sp,ix:sprintNo(sp)-1,stats:sprintStats(sp,items,itemAssignments,projects,projectRoles,people,roles)}))
 
   return(
@@ -6620,14 +6689,14 @@ function SprintsTab({items,setItems,projects,projectRoles,people,setPeople,roles
         </select>
         {byRel&&<span style={{fontSize:11,color:'#7A8FA6'}}>Sprints from {relWinStart} to {relWinEnd} · {teamSprints.length} sprint{teamSprints.length!==1?'s':''}</span>}
         {byRel&&<div style={{display:'flex',border:'1px solid #243447',borderRadius:6,overflow:'hidden',marginLeft:'auto'}} title="What the pool below lists">
-          {[['release','Planned for this release'],['quarter',`Planned this quarter (${relQuarter(relK).replace('-',' ')})`],['all','Whole backlog']].map(([k,l])=>(
+          {[['locks','Due by scope lock'],['release','Planned for this release'],['quarter',`Planned this quarter (${relQuarter(relK).replace('-',' ')})`],['all','Whole backlog']].map(([k,l])=>(
             <button key={k} onClick={()=>setPoolScope(k)} style={{background:poolScope===k?'#C8973A':'#1E3048',color:poolScope===k?'#0D1B2A':'#C8C8D4',border:'none',fontSize:11,fontWeight:700,padding:'5px 10px',cursor:'pointer'}}>{l}</button>
           ))}
         </div>}
       </div>
       {byRel&&!teamSprints.length&&<div style={{fontSize:11,color:'#E8B95A',marginBottom:12}}>No {team} sprints fall in this release yet. Start one below.</div>}
       <div style={{fontSize:11,color:readyBacklog.length<3?'#E8B95A':'#7A8FA6',marginBottom:16}}>
-        {readyBacklog.length} item{readyBacklog.length!==1?'s':''} {byRel&&poolScope!=='all'?(poolScope==='release'?'planned for this release':'planned this quarter'):'in the backlog'} not yet in a sprint{readyBacklog.length<3&&(!byRel||poolScope==='all')?' — runway is getting thin':''}
+        {lockSections?<>{lockSections.reduce((n:number,s:any)=>n+s.list.length,0)} item{lockSections.reduce((n:number,s:any)=>n+s.list.length,0)!==1?'s':''} due by the next two scope locks {lockSections.some((s:any)=>s.missed)?'(or already past one) ':''}aren't Ready to Release or in a sprint that ends in time</>:<>{readyBacklog.length} item{readyBacklog.length!==1?'s':''} {byRel&&poolScope!=='all'?(poolScope==='release'?'planned for this release':'planned this quarter'):'in the backlog'} not yet in a sprint{readyBacklog.length<3&&(!byRel||poolScope==='all')?' — runway is getting thin':''}</>}
         <button onClick={recalculateAllItemDates} disabled={recalcBusy} title="One-time cleanup: recompute every sprint-placed item's dates from its current assignments — useful if dates look wrong after an engine update"
           style={{marginLeft:12,background:'none',border:'1px solid #243447',borderRadius:5,color:'#7A8FA6',fontSize:10,padding:'3px 9px',cursor:'pointer',opacity:recalcBusy?0.5:1}}>
           {recalcBusy?'Recalculating…':'🔄 Recalculate item dates'}
@@ -6667,7 +6736,9 @@ function SprintsTab({items,setItems,projects,projectRoles,people,setPeople,roles
             return(
               <div key={sprint.id} style={{background:'#12202F',border:'1px solid '+(overRoom?'rgba(231,76,60,0.5)':'#243447'),borderRadius:10,padding:'12px 16px',marginBottom:14,opacity:sprint.closed?0.7:1}}>
                 <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:6}}>
-                  <span style={{fontSize:13,fontWeight:700,color:'#F4F6F8'}}>Sprint {ix+1}</span>
+                  <InlineText value={sprint.name||''} onSave={v=>renameSprint(sprint,v)} placeholder={`Sprint ${ix+1}`} width={200} title="Click to rename this sprint (leave blank for the default name)">
+                    <span style={{fontSize:13,fontWeight:700,color:'#F4F6F8'}}>{sprintLabel(sprint,ix+1)}</span>
+                  </InlineText>
                   <span style={{fontSize:11,color:'#7A8FA6'}}>{sprint.start_date} – {sprint.end_date} ({stats.sprintDays}d)</span>
                   {sprint.closed&&<span style={{fontSize:9,fontWeight:700,color:'#7A8FA6',border:'1px solid #3A4A5E',borderRadius:8,padding:'1px 7px'}}>CLOSED</span>}
                   <div style={{marginLeft:'auto',display:'flex',gap:8,alignItems:'center'}}>
@@ -6710,7 +6781,7 @@ function SprintsTab({items,setItems,projects,projectRoles,people,setPeople,roles
                       return(
                         <div key={it.id} style={{borderTop:'1px solid #1A2838',paddingTop:6,marginTop:6}}>
                           <div style={{display:'flex',alignItems:'center',gap:6,fontSize:11}}>
-                            <span style={{color:'#7A8FA6',fontFamily:'monospace',fontSize:9}}>{it.item_id}</span>
+                            {jiraKeyOf(it)?<JiraChip kind="item" x={it} compact add size={9} apply={(f:any)=>setItems((p:any[])=>p.map((r:any)=>r.id===it.id?{...r,...f}:r))}/>:<span title="No Jira link yet" style={{color:'#7A8FA6',fontFamily:'monospace',fontSize:9}}>{it.item_id}</span>}
                             <span style={{color:'#F4F6F8',flex:1,overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis'}}>{rt(it.request_type)} {it.name}</span>
                             {byRel&&it.release_month!==relK&&<span title={it.release_month?`Planned for the ${it.release_month} release, not this one`:'Not planned for any release'} style={{fontSize:8,color:'#E8B95A',border:'1px solid #E8B95A',borderRadius:4,padding:'0 5px',whiteSpace:'nowrap' as const}}>{it.release_month?`⚠ ${it.release_month} release`:'⚠ not in the plan'}</span>}
                             {it.carriedOver&&<span title={`Originally placed in an earlier sprint — real work extends into this one`} style={{fontSize:8,color:'#C8973A',border:'1px solid #C8973A',borderRadius:4,padding:'0 5px'}}>↳ carried over</span>}
@@ -6763,11 +6834,11 @@ function SprintsTab({items,setItems,projects,projectRoles,people,setPeople,roles
                           <div style={{fontSize:9,fontWeight:700,color:'#5DADE2',letterSpacing:0.5,marginBottom:3}}>{projName} ({groupItems.length})</div>
                           {groupItems.map((it:any)=>(
                             <div key={it.id} style={{display:'flex',alignItems:'center',gap:6,fontSize:10,padding:'4px 0',borderTop:'1px solid #1A2838'}}>
-                              <span style={{color:'#7A8FA6',fontFamily:'monospace',fontSize:9,width:56,flexShrink:0}}>{it.item_id}</span>
+                              <span style={{minWidth:72,flexShrink:0,display:'inline-flex'}}>{jiraKeyOf(it)?<JiraChip kind="item" x={it} compact add size={9} apply={(f:any)=>setItems((p:any[])=>p.map((r:any)=>r.id===it.id?{...r,...f}:r))}/>:<span title="No Jira link yet" style={{color:'#7A8FA6',fontFamily:'monospace',fontSize:9}}>{it.item_id}</span>}</span>
                               <span style={{color:'#F4F6F8',flex:1,overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis'}}>{rt(it.request_type)} {it.name}</span>
                               <span style={{color:'#7A8FA6',fontSize:9,whiteSpace:'nowrap' as const}}>{it.start_date} – {it.end_date}</span>
                               <span style={{color:sc(it.status),fontSize:9,fontWeight:700}}>{it.status}</span>
-                              <button onClick={()=>placeItem(it,sprint.id)} style={{fontSize:9,background:'#27AE60',border:'none',borderRadius:5,color:'#fff',fontWeight:700,padding:'3px 9px',cursor:'pointer',flexShrink:0}}>+ Add to Sprint {ix+1}</button>
+                              <button onClick={()=>placeItem(it,sprint.id)} style={{fontSize:9,background:'#27AE60',border:'none',borderRadius:5,color:'#fff',fontWeight:700,padding:'3px 9px',cursor:'pointer',flexShrink:0}}>+ Add to {sprintLabel(sprint,ix+1)}</button>
                             </div>
                           ))}
                         </div>
@@ -6783,10 +6854,35 @@ function SprintsTab({items,setItems,projects,projectRoles,people,setPeople,roles
             <input type="date" value={newSprintStart[team]||''} onChange={e=>setNewSprintStart((p:any)=>({...p,[team]:e.target.value}))}
               title={lastEnd?`Last sprint ended ${lastEnd}`:undefined}
               style={{background:'#12202F',border:'1px dashed #243447',borderRadius:6,color:'#F4F6F8',fontSize:11,padding:'6px 8px'}}/>
+            <input value={newSprintName[team]||''} onChange={e=>setNewSprintName((p:any)=>({...p,[team]:e.target.value}))}
+              onKeyDown={e=>{if(e.key==='Enter'&&newSprintStart[team])createSprint(team,newSprintStart[team])}}
+              placeholder="Sprint name (optional)" title="Optional sprint name; leave blank for the default"
+              style={{background:'#12202F',border:'1px dashed #243447',borderRadius:6,color:'#F4F6F8',fontSize:11,padding:'6px 8px',width:200}}/>
             <button onClick={()=>createSprint(team,newSprintStart[team])} disabled={!newSprintStart[team]}
               style={{background:'#27AE60',border:'none',borderRadius:6,color:'#fff',fontSize:11,fontWeight:700,padding:'6px 14px',cursor:'pointer',opacity:newSprintStart[team]?1:0.5}}>+ New Sprint</button>
           </div>
 
+          {lockSections&&lockSections.map((sec:any)=>(
+            <div key={sec.key} style={{marginBottom:18}}>
+              <div style={{fontSize:11,fontWeight:700,color:sec.missed?'#E74C3C':LOCK_CLR,letterSpacing:1,marginBottom:2}}>{sec.title} ({sec.list.length})</div>
+              <div style={{fontSize:9,color:'#7A8FA6',marginBottom:8,lineHeight:1.4}}>{sec.sub}</div>
+              {sec.list.length===0&&<div style={{fontSize:11,color:'#7A8FA6',fontStyle:'italic',marginBottom:6}}>Nothing at risk for this lock: everything planned is Ready to Release or in a sprint that ends in time.</div>}
+              {groupByProject(sec.list).map(([projName,groupItems]:any)=>{
+                const proj=projects.find((p:any)=>p.name===projName)
+                return(
+                  <div key={projName} style={{marginBottom:10}}>
+                    <div style={{display:'flex',alignItems:'center',gap:6,fontSize:10,fontWeight:700,color:'#F4F6F8',marginBottom:4}}>
+                      <span style={{width:7,height:7,borderRadius:2,background:proj?.color||'#3A4A5E',flexShrink:0,opacity:proj?1:0.4}}/>
+                      <span style={{overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis'}}>{projName}</span>
+                      <span style={{color:'#7A8FA6',fontWeight:400}}>({groupItems.length})</span>
+                    </div>
+                    {groupItems.map((it:any)=>poolRow(it,sec.missed?undefined:sec.lock))}
+                  </div>
+                )
+              })}
+            </div>
+          ))}
+          {!lockSections&&<>
           <div style={{fontSize:11,fontWeight:700,color:'#5DADE2',letterSpacing:1,marginBottom:8}}>{byRel&&poolScope==='release'?'PLANNED FOR THIS RELEASE':byRel&&poolScope==='quarter'?'PLANNED THIS QUARTER':'READY BACKLOG'} — BY INITIATIVE</div>
           {readyBacklog.length===0&&<div style={{fontSize:11,color:'#7A8FA6',fontStyle:'italic'}}>{byRel&&poolScope!=='all'?'Everything planned here is in a sprint. Plan more on the Planning tab, or show the whole backlog.':'Nothing left in the backlog right now.'}</div>}
           {readyGroups.map(([projName,groupItems]:any)=>{
@@ -6798,29 +6894,11 @@ function SprintsTab({items,setItems,projects,projectRoles,people,setPeople,roles
                   <span style={{overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis'}}>{projName}</span>
                   <span style={{color:'#7A8FA6',fontWeight:400}}>({groupItems.length})</span>
                 </div>
-                {groupItems.map((it:any)=>{
-                  const committed=!!(it.start_date&&it.end_date)
-                  return(
-                  <div key={it.id} style={{display:'flex',alignItems:'center',gap:6,fontSize:11,padding:'5px 0 5px 13px',borderBottom:'1px solid #1A2838'}}>
-                    <span style={{color:'#7A8FA6',fontFamily:'monospace',fontSize:9,width:56,flexShrink:0}}>{it.item_id}</span>
-                    <span style={{color:'#F4F6F8',flex:1,overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis'}}>{rt(it.request_type)} {it.name}</span>
-                    {committed?(
-                      <span title={`Already committed on Roadmap: ${it.start_date} – ${it.end_date}`} style={{color:'#5DADE2',fontSize:9,fontWeight:700,whiteSpace:'nowrap' as const,border:'1px solid #5DADE2',borderRadius:4,padding:'0 5px'}}>📅 Committed</span>
-                    ):(
-                      <span title="Not yet committed to any dates" style={{color:'#3A4A5E',fontSize:9,fontStyle:'italic',whiteSpace:'nowrap' as const}}>uncommitted</span>
-                    )}
-                    <span style={{color:sc(it.status),fontSize:9,fontWeight:700,whiteSpace:'nowrap' as const}}>{it.status}</span>
-                    <span style={{color:'#7A8FA6',fontSize:9,border:'1px solid #243447',borderRadius:4,padding:'0 5px',flexShrink:0}}>{it.effort||'M'}</span>
-                    <select value="" onChange={e=>placeItem(it,e.target.value)} style={{fontSize:10,background:'#0D1B2A',border:'1px solid #243447',borderRadius:5,color:'#7A8FA6',padding:'3px 5px'}}>
-                      <option value="">+ Add to sprint…</option>
-                      {teamSprints.filter((s:any)=>!s.closed).map((s:any)=><option key={s.id} value={s.id}>Sprint {sprintNo(s)} ({s.start_date})</option>)}
-                    </select>
-                  </div>
-                  )
-                })}
+                {groupItems.map((it:any)=>poolRow(it))}
               </div>
             )
           })}
+          </>}
         </div>
 
         {/* RIGHT — Alerts, kept out of the planning flow but always visible */}
@@ -6834,7 +6912,7 @@ function SprintsTab({items,setItems,projects,projectRoles,people,setPeople,roles
             if(!stats.perPerson.some((p:any)=>p.over))return null
             return(
               <div key={sprint.id} style={{background:'#12202F',border:'1px solid rgba(231,76,60,0.4)',borderRadius:8,padding:'10px 12px',marginBottom:12}}>
-                <div style={{fontSize:10,fontWeight:700,color:'#F4F6F8',marginBottom:6}}>Sprint {ix+1} <span style={{color:'#7A8FA6',fontWeight:400}}>({sprint.start_date})</span></div>
+                <div style={{fontSize:10,fontWeight:700,color:'#F4F6F8',marginBottom:6}}>{sprintLabel(sprint,ix+1)} <span style={{color:'#7A8FA6',fontWeight:400}}>({sprint.start_date})</span></div>
                 {stats.perPerson.filter((p:any)=>p.over).map((p:any,ix2:number)=>{
                   const key=`${sprint.id}-${p.person.id}`
                   const open=alertDrill===key
