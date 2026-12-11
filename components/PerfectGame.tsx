@@ -6419,6 +6419,7 @@ function SprintsTab({items,setItems,epics=[],setEpics,projects,projectRoles,peop
   const [assignOpen,setAssignOpen]=useState<any>(null)          // item.id currently showing its "+ assign person" mini-form
   const [assignPerson,setAssignPerson]=useState('')
   const [assignDays,setAssignDays]=useState('1')
+  const [relOpenState,setRelOpenState]=useState<any>({}) // release status panel: which releases are open
 
   const allTeams=[...new Set([...TEAMS,...people.map((p:any)=>p.team).filter(Boolean)])]
   // Epics can go in a sprint too (a team may track only epics). Shown alongside stories as rows
@@ -6699,7 +6700,7 @@ function SprintsTab({items,setItems,epics=[],setEpics,projects,projectRoles,peop
       const[y,m]=k.split('-').map(Number)
       const relName=`${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m-1]} ${y} release`
       out.push({key:k,lock:due,noLock:!lock,title:`🔒 DUE BY ${lock?'SCOPE LOCK '+due:'RELEASE '+due+' (no scope lock set)'} — ${relName.toUpperCase()}`,
-        sub:`Planned for the ${relName} on the Planning boards, not in a sprint that ends by ${due}. Ready to Release work is listed too and just ships with the release.`,
+        sub:`Planned for the ${relName} and not yet in a sprint that ends by ${due}: place these in a sprint. Ready to Release and done work is in the release status on the right.`,
         list:poolItems.filter((it:any)=>relOf(it)===k&&needsWork(it,due)),
         ready:poolItems.filter((it:any)=>relOf(it)===k&&it.team===team&&RELEASE_READY.includes(it.status)),
         // Everything this team has in the release (done work included), for the coverage check
@@ -6707,6 +6708,32 @@ function SprintsTab({items,setItems,epics=[],setEpics,projects,projectRoles,peop
     }
     return out
   })():null
+  // Release status (side panel): for each release, everything of this team's scheduled for it and
+  // where it stands. Shown for the selected release and the one after (or the next ones when not
+  // by release), plus any earlier release that isn't finished; a release drops off once all done.
+  const [relOpen,setRelOpen]=[relOpenState,setRelOpenState]
+  const releaseStatus=(()=>{
+    const upto=byRel?(relList[relIx+1]||relK):null
+    const out:any[]=[]
+    for(const k of relList){
+      if(upto&&k>upto)break
+      const rows=poolItems.filter((it:any)=>it.team===team&&relOf(it)===k&&!['Killed','Will Not Implement',"Won't Do",'Cancelled','Canceled'].includes(it.status))
+      if(!rows.length)continue
+      const lock=lockOf(k),date=relEndOf(k),due=lock||date
+      const stateOf=(it:any)=>ITEM_TERMINAL.includes(it.status)?'done':RELEASE_READY.includes(it.status)?'ready':(it.sprint_id&&(sprintById(it.sprint_id)?.end_date||'9999')<=due)?'inSprint':'toPlan'
+      const by:any={done:[],ready:[],inSprint:[],toPlan:[]}
+      for(const it of rows)by[stateOf(it)].push(it)
+      if(by.done.length===rows.length)continue
+      const rank:any={toPlan:0,inSprint:1,ready:2,done:3}
+      const[y,m]=k.split('-').map(Number)
+      out.push({k,name:`${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m-1]} ${y} release`,date,lock,total:rows.length,...by,
+        pct:Math.round(by.done.length/rows.length*100),stateOf,
+        sprintName:(it:any)=>{const sp=sprintById(it.sprint_id);return sp?sprintLabel(sp,sprintNo(sp)):'a sprint'},
+        rows:[...rows].sort((a:any,b:any)=>rank[stateOf(a)]-rank[stateOf(b)]||String(a.name).localeCompare(String(b.name)))})
+      if(!byRel&&out.length>=3)break
+    }
+    return out
+  })()
   const allStats=teamSprints.map((sp:any)=>({sprint:sp,ix:sprintNo(sp)-1,stats:sprintStats(sp,items,itemAssignments,projects,projectRoles,people,roles)}))
 
   return(
@@ -6833,28 +6860,8 @@ function SprintsTab({items,setItems,epics=[],setEpics,projects,projectRoles,peop
                             <button onClick={()=>placeItem(it,null)} title="Remove from sprint — sends it back to the backlog" style={{background:'none',border:'none',color:'#3A4A5E',fontSize:11,cursor:'pointer'}}>✕</button>
                           </div>
                           <div style={{fontSize:9,color:'#7A8FA6',marginTop:2}}>Epic: sized {it.effort||'M'}, no assigned days, so not counted in Demand</div>
-                          {/* Its stories and bugs: those placed in this sprint are listed on their own below; the rest
-                              (not in a sprint, in another sprint, ready or done) are shown here so the epic isn't empty */}
-                          {(()=>{const kids=items.filter((x:any)=>x.epic_id===it.id)
-                            if(!kids.length)return null
-                            const here=kids.filter((x:any)=>x.sprint_id===sprint.id)
-                            const rest=kids.filter((x:any)=>x.sprint_id!==sprint.id)
-                              .sort((a:any,b:any)=>Number(ITEM_TERMINAL.includes(a.status))-Number(ITEM_TERMINAL.includes(b.status))||String(a.status||'').localeCompare(String(b.status||'')))
-                            return(
-                              <div style={{marginTop:4,marginLeft:10,paddingLeft:8,borderLeft:'2px solid rgba(176,124,224,0.35)'}}>
-                                {rest.map((x:any)=>{const other=x.sprint_id?sprintById(x.sprint_id):null,done=ITEM_TERMINAL.includes(x.status)
-                                  return(
-                                    <div key={x.id} style={{display:'flex',alignItems:'center',gap:6,fontSize:10,padding:'1px 0',opacity:done?0.6:1}}>
-                                      {keyChip(x)}
-                                      <span style={{flexShrink:0}}>{rt(x.request_type)}</span>
-                                      <span style={{color:'#C8D4E0',flex:1,minWidth:0,overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis',textDecoration:done?'line-through':'none'}}>{x.name}</span>
-                                      {other&&<span title={`Placed in ${sprintLabel(other,sprintNo(other))} (${other.start_date} – ${other.end_date})`} style={{fontSize:8.5,color:'#5DADE2',flexShrink:0}}>in {sprintLabel(other,sprintNo(other))}</span>}
-                                      {!x.sprint_id&&!done&&!isReleaseReady(x)&&<span style={{fontSize:8.5,color:'#E8B95A',flexShrink:0}}>not in a sprint</span>}
-                                      <span style={{color:sc(x.status),fontSize:9,fontWeight:700,flexShrink:0}}>{x.status||'Backlog'}</span>
-                                    </div>)})}
-                                {here.length>0&&<div style={{fontSize:9,color:'#7A8FA6',marginTop:2}}>+ {here.length} stor{here.length!==1?'ies':'y'} placed in this sprint, listed below</div>}
-                              </div>)
-                          })()}
+                          {(()=>{const loose=items.filter((x:any)=>x.epic_id===it.id&&!x.sprint_id&&!isReleaseReady(x)&&!ITEM_TERMINAL.includes(x.status))
+                            return loose.length>0&&<div style={{fontSize:9,color:'#E8B95A',marginTop:2}} title={loose.map((x:any)=>`${jiraKeyOf(x)||x.item_id} ${x.name}`).join('\n')}>⚠ {loose.length} open stor{loose.length!==1?'ies':'y'} under this epic {loose.length!==1?'aren\'t':'isn\'t'} in a sprint: {loose.map((x:any)=>jiraKeyOf(x)||x.item_id).join(', ')}</div>})()}
                         </div>
                       )
                       const myAsg=itemAssignments.filter((a:any)=>a.item_id===it.id)
@@ -6946,13 +6953,13 @@ function SprintsTab({items,setItems,epics=[],setEpics,projects,projectRoles,peop
 
           {lockSections&&lockSections.map((sec:any)=>(
             <div key={sec.key} style={{marginBottom:18}}>
-              <div style={{fontSize:11,fontWeight:700,color:sec.missed?'#E74C3C':LOCK_CLR,letterSpacing:1,marginBottom:2}}>{sec.title} ({sec.list.length} to do{sec.ready?.length?` · ${sec.ready.length} ready`:''})</div>
+              <div style={{fontSize:11,fontWeight:700,color:sec.missed?'#E74C3C':LOCK_CLR,letterSpacing:1,marginBottom:2}}>{sec.title} ({sec.list.length} to place)</div>
               <div style={{fontSize:9,color:'#7A8FA6',marginBottom:4,lineHeight:1.4}}>{sec.sub}</div>
               {!sec.missed&&<div style={{fontSize:11,fontWeight:700,marginBottom:8,color:sec.list.length?'#E8B95A':'#27AE60'}}>{sec.list.length
                 ?`⚠ ${sec.list.length} of ${sec.total} planned for this release not covered yet: each needs a sprint that ends by ${sec.lock}, or to reach Ready to Release`
                 :`✓ All ${sec.total} planned for this release are covered (done, Ready to Release, or in a sprint that ends by ${sec.lock})`}</div>}
-              {sec.list.length===0&&!sec.ready?.length&&<div style={{fontSize:11,color:'#7A8FA6',fontStyle:'italic',marginBottom:6}}>Nothing at risk for this lock: everything planned is in a sprint that ends in time.</div>}
-              {groupByProject([...sec.list,...(sec.ready||[])]).map(([projName,groupItems]:any)=>{
+              {sec.list.length===0&&<div style={{fontSize:11,color:'#7A8FA6',fontStyle:'italic',marginBottom:6}}>Nothing at risk for this lock: everything planned is in a sprint that ends in time.</div>}
+              {groupByProject(sec.list).map(([projName,groupItems]:any)=>{
                 const proj=projects.find((p:any)=>p.name===projName)
                 return(
                   <div key={projName} style={{marginBottom:10}}>
@@ -6987,7 +6994,45 @@ function SprintsTab({items,setItems,epics=[],setEpics,projects,projectRoles,peop
         </div>
 
         {/* RIGHT — Alerts, kept out of the planning flow but always visible */}
-        <div style={{width:320,flexShrink:0,position:'sticky' as const,top:0}}>
+        <div style={{width:340,flexShrink:0,position:'sticky' as const,top:0,maxHeight:'calc(100vh - 120px)',overflowY:'auto' as const,paddingRight:4}}>
+          {releaseStatus.length>0&&<div style={{marginBottom:18}}>
+            <div style={{fontSize:11,fontWeight:700,color:'#5DADE2',letterSpacing:1,marginBottom:4}}>📦 RELEASE STATUS · {team}</div>
+            <div style={{fontSize:9.5,color:'#7A8FA6',marginBottom:8,lineHeight:1.4}}>Everything scheduled for each release and where it stands. A release drops off once all of it is done.</div>
+            {releaseStatus.map((r:any)=>{
+              const open=relOpen[r.k]??(r.k===relK||(!byRel&&r===releaseStatus[0]))
+              const seg=(n:number,c:string)=>n>0&&<div style={{width:`${n/r.total*100}%`,background:c}}/>
+              return(
+                <div key={r.k} style={{background:'#12202F',border:'1px solid '+(r.k===relK?'#3A5A7A':'#243447'),borderRadius:8,padding:'8px 10px',marginBottom:8}}>
+                  <div onClick={()=>setRelOpen((o:any)=>({...o,[r.k]:!open}))} style={{cursor:'pointer'}}>
+                    <div style={{display:'flex',alignItems:'center',gap:6,fontSize:11,fontWeight:700,color:'#F4F6F8'}}>
+                      <span style={{color:'#7A8FA6',fontSize:9}}>{open?'▾':'▸'}</span>{r.name}
+                      <span style={{marginLeft:'auto',fontSize:10,color:r.pct===100?'#27AE60':'#C8D4E0'}}>{r.pct}%</span>
+                    </div>
+                    <div style={{fontSize:9,color:'#7A8FA6',margin:'2px 0 5px 13px'}}>Releases {r.date}{r.lock?` · 🔒 scope lock ${r.lock}`:''}</div>
+                    <div style={{display:'flex',height:6,borderRadius:3,overflow:'hidden',background:'#1A2838'}}>
+                      {seg(r.done.length,'#16A085')}{seg(r.ready.length,'#27AE60')}{seg(r.inSprint.length,'#5DADE2')}{seg(r.toPlan.length,'#E8B95A')}
+                    </div>
+                    <div style={{display:'flex',flexWrap:'wrap' as const,gap:'2px 10px',fontSize:9,marginTop:4}}>
+                      <span style={{color:'#16A085'}}>{r.done.length} done</span><span style={{color:'#27AE60'}}>{r.ready.length} ready</span>
+                      <span style={{color:'#5DADE2'}}>{r.inSprint.length} in a sprint</span><span style={{color:r.toPlan.length?'#E8B95A':'#7A8FA6'}}>{r.toPlan.length} to place</span>
+                    </div>
+                  </div>
+                  {open&&groupByProject(r.rows).map(([projName,rows]:any)=>(
+                    <div key={projName} style={{marginTop:6}}>
+                      <div style={{fontSize:9,fontWeight:700,color:'#C8D4E0',marginBottom:2,overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis'}}>{projName} <span style={{color:'#7A8FA6',fontWeight:400}}>({rows.length})</span></div>
+                      {rows.map((it:any)=>{const st=r.stateOf(it),done=st==='done'
+                        return(
+                          <div key={(it.__epic?'e':'i')+it.id} title={`${it.name}\n${it.status||'Backlog'}${st==='inSprint'?' · in '+r.sprintName(it):st==='toPlan'?' · not in a sprint that ends by '+(r.lock||r.date):''}`}
+                            style={{display:'flex',alignItems:'center',gap:5,fontSize:10,padding:'1px 0',opacity:done?0.55:1}}>
+                            <span style={{flexShrink:0}}>{keyChip(it)}</span>{epicTag(it)}
+                            <span style={{color:'#C8D4E0',flex:1,minWidth:0,overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis',textDecoration:done?'line-through':'none'}}>{it.name}</span>
+                            <span style={{color:st==='toPlan'?'#E8B95A':sc(it.status),fontSize:8.5,fontWeight:700,flexShrink:0}}>{st==='toPlan'&&!it.sprint_id?'⚠ ':''}{it.status||'Backlog'}</span>
+                          </div>)})}
+                    </div>
+                  ))}
+                </div>)
+            })}
+          </div>}
           <div style={{fontSize:11,fontWeight:700,color:'#E74C3C',letterSpacing:1,marginBottom:10}}>⚠ ALERTS</div>
           <div style={{fontSize:10,color:'#7A8FA6',marginBottom:10,lineHeight:1.4}}>Who's overcommitted, across sprint work and everything else. Items that just need scheduling now live in each sprint's own "Planned for this timeframe" panel instead.</div>
           {allStats.every(({stats}:any)=>!stats.perPerson.some((p:any)=>p.over))&&(
