@@ -9,6 +9,7 @@ import { quarterMonths, quarterKey, quarterLabel, fyQuarterOf, fmtMonthKey, rele
 import { drawBoard, drawProgress, paginateColumns, type PlanColumn, type PlanCard, type PlanChild, type PlanProgress } from './PlanningPptx'
 import { addStrategySlides } from './StrategyPptx'
 import { jiraKeyOf } from './JiraLink'
+import { sprintLabel } from './SprintName'
 import { typeColor, typeName } from './MilestoneTypes'
 import { workTypeOfProject, CLOSED_STATUSES, STATUS_COLOR, sevOf } from './WorkTypes'
 
@@ -217,7 +218,7 @@ export function planModel(inp:PlanInput){
       ts.forEach((sp:any,ix:number)=>{
         if(!(sp.start_date<=b&&sp.end_date>=a))return
         const its=items.filter((i:any)=>i.sprint_id===sp.id&&work(i)&&wtOk('item',i))
-        cols.push({title:`${shortOf(t)} · Sprint ${ix+1}`,sub:`${fmtDay(sp.start_date)} – ${fmtDay(sp.end_date)}${sp.closed?' · closed':''}`,
+        cols.push({title:`${shortOf(t)} · ${sprintLabel(sp,ix+1)}`,sub:`${fmtDay(sp.start_date)} – ${fmtDay(sp.end_date)}${sp.closed?' · closed':''}`,
           meta:[`${its.length} item${its.length!==1?'s':''} · ${its.reduce((s:number,i:any)=>s+(EFFORT_POINTS[i.effort]||0),0)} pts`],milestones:[],
           cards:its.map((i:any)=>({...toCard(ent('item',i)),status:i.status,flag:i.release_month===k?null:i.release_month?`Planned for ${fmtMonthKey(i.release_month)}`:'Not in the plan'}))})
       })
