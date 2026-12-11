@@ -282,7 +282,7 @@ export default function TeamPrep(props:any){
           {tile('GO-LIVES',goLives.length,goLives.slice(0,3).map((p:any)=>`${MONTHS[Number(p.release_month.split('-')[1])-1]}: ${p.name}`).join(' · ')||'none in these quarters','#C8973A')}
           {tile(`PLANNED ${m.quarterCols[0].title}`,thisQ,'epics and stories this quarter','#5DADE2')}
           {tile('NEXT RELEASE',nextRel?fmtDay(nextRel.r?.release_date||`${nextRel.k}-01`):'—',nextRel?`${fmtMonthKey(nextRel.k)} · ${nextRelCount} item${nextRelCount!==1?'s':''} for ${team}${nextRel.r?.release_date?'':' · date not set'}`:'no release ahead')}
-          {tile('SPRINT',curSprint?(curSprint.name?.trim()?sprintLabel(curSprint,0):`S${teamSprints.indexOf(curSprint)+1}`):'—',curSprint?`${fmtDay(curSprint.start_date)} – ${fmtDay(curSprint.end_date)} · ${items.filter((i:any)=>i.sprint_id===curSprint.id).length} items`:'no sprint running')}
+          {tile('SPRINT',curSprint?(curSprint.name?.trim()?sprintLabel(curSprint,0):`S${teamSprints.indexOf(curSprint)+1}`):'—',curSprint?`${fmtDay(curSprint.start_date)} – ${fmtDay(curSprint.end_date)} · ${items.filter((i:any)=>i.sprint_id===curSprint.id).length+(epics||[]).filter((e:any)=>e.sprint_id===curSprint.id).length} items`:'no sprint running')}
           {tile('NOT PLANNED',m.unplannedRows.length+m.undatedInits.length,`${m.unplannedRows.length} epics/stories/bugs · ${m.undatedInits.length} initiatives`,m.unplannedRows.length?'#E8B95A':'#F4F6F8')}
           {tile('PEOPLE',crew.length,[...new Set(crew.map((p:any)=>roles.find((r:any)=>r.id===p.role_id)?.name).filter(Boolean))].slice(0,3).join(' · '))}
         </div>
