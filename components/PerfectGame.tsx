@@ -6833,8 +6833,28 @@ function SprintsTab({items,setItems,epics=[],setEpics,projects,projectRoles,peop
                             <button onClick={()=>placeItem(it,null)} title="Remove from sprint — sends it back to the backlog" style={{background:'none',border:'none',color:'#3A4A5E',fontSize:11,cursor:'pointer'}}>✕</button>
                           </div>
                           <div style={{fontSize:9,color:'#7A8FA6',marginTop:2}}>Epic: sized {it.effort||'M'}, no assigned days, so not counted in Demand</div>
-                          {(()=>{const loose=items.filter((x:any)=>x.epic_id===it.id&&!x.sprint_id&&!isReleaseReady(x)&&!ITEM_TERMINAL.includes(x.status))
-                            return loose.length>0&&<div style={{fontSize:9,color:'#E8B95A',marginTop:2}} title={loose.map((x:any)=>`${jiraKeyOf(x)||x.item_id} ${x.name}`).join('\n')}>⚠ {loose.length} open stor{loose.length!==1?'ies':'y'} under this epic {loose.length!==1?'aren\'t':'isn\'t'} in a sprint: {loose.map((x:any)=>jiraKeyOf(x)||x.item_id).join(', ')}</div>})()}
+                          {/* Its stories and bugs: those placed in this sprint are listed on their own below; the rest
+                              (not in a sprint, in another sprint, ready or done) are shown here so the epic isn't empty */}
+                          {(()=>{const kids=items.filter((x:any)=>x.epic_id===it.id)
+                            if(!kids.length)return null
+                            const here=kids.filter((x:any)=>x.sprint_id===sprint.id)
+                            const rest=kids.filter((x:any)=>x.sprint_id!==sprint.id)
+                              .sort((a:any,b:any)=>Number(ITEM_TERMINAL.includes(a.status))-Number(ITEM_TERMINAL.includes(b.status))||String(a.status||'').localeCompare(String(b.status||'')))
+                            return(
+                              <div style={{marginTop:4,marginLeft:10,paddingLeft:8,borderLeft:'2px solid rgba(176,124,224,0.35)'}}>
+                                {rest.map((x:any)=>{const other=x.sprint_id?sprintById(x.sprint_id):null,done=ITEM_TERMINAL.includes(x.status)
+                                  return(
+                                    <div key={x.id} style={{display:'flex',alignItems:'center',gap:6,fontSize:10,padding:'1px 0',opacity:done?0.6:1}}>
+                                      {keyChip(x)}
+                                      <span style={{flexShrink:0}}>{rt(x.request_type)}</span>
+                                      <span style={{color:'#C8D4E0',flex:1,minWidth:0,overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis',textDecoration:done?'line-through':'none'}}>{x.name}</span>
+                                      {other&&<span title={`Placed in ${sprintLabel(other,sprintNo(other))} (${other.start_date} – ${other.end_date})`} style={{fontSize:8.5,color:'#5DADE2',flexShrink:0}}>in {sprintLabel(other,sprintNo(other))}</span>}
+                                      {!x.sprint_id&&!done&&!isReleaseReady(x)&&<span style={{fontSize:8.5,color:'#E8B95A',flexShrink:0}}>not in a sprint</span>}
+                                      <span style={{color:sc(x.status),fontSize:9,fontWeight:700,flexShrink:0}}>{x.status||'Backlog'}</span>
+                                    </div>)})}
+                                {here.length>0&&<div style={{fontSize:9,color:'#7A8FA6',marginTop:2}}>+ {here.length} stor{here.length!==1?'ies':'y'} placed in this sprint, listed below</div>}
+                              </div>)
+                          })()}
                         </div>
                       )
                       const myAsg=itemAssignments.filter((a:any)=>a.item_id===it.id)
