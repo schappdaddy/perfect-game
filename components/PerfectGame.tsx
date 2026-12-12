@@ -333,27 +333,33 @@ function rowMonthlyCost(row:any,rate:number,proj:any,items:any[],person?:any):{k
   const end=person?clipEndByTermination(person,rawEnd):rawEnd
   return monthlyRowCost(row.allocation_pct,rate,proj.start_date,end)
 }
-function projectForecast(project:any,projectRoles:any[],roles:any[],items:any[]=[]){
+// Every roster row on a project, costed month by month. A named person bills at their own
+// rate (rate override, else their role's) and stops at their termination date; an unnamed
+// role row bills at the rate card × headcount. This is the one source the Budget dashboard,
+// the project breakdown and each project's own Budget panel all read, so they agree.
+function projectBudgetLines(project:any,projectRoles:any[],roles:any[],people:any[],items:any[]=[]){
+  const ongoing=!!project?.ongoing
+  const unset=!ongoing&&(!project?.start_date||!project?.end_date)
+  return projectRoles.filter((r:any)=>r.project_id===project.id).map((row:any)=>{
+    const person=row.person_id?people.find((p:any)=>p.id===row.person_id)||null:null
+    const role=roles.find((x:any)=>x.id===(person?.role_id||row.role_id))||roles.find((x:any)=>x.id===row.role_id)
+    const rate=person?rateOf(person,roles):(role?.hourly_rate||0)
+    const mult=person?1:(row.headcount||1)
+    const months=unset?[]:rowMonthlyCost(row,rate,project,items,person||undefined).map(m=>({key:m.key,cost:m.cost*mult,hours:m.days*8*(row.allocation_pct/100)*mult}))
+    const cost=months.reduce((s,m)=>s+m.cost,0)
+    const hours=months.reduce((s,m)=>s+m.hours,0)
+    return{row,person,role,rate,mult,months,cost,hours,named:!!person,
+      label:person?person.name:(role?.name||'(role removed)'),roleName:role?.name||'—',allocation_pct:row.allocation_pct,headcount:row.headcount}
+  })
+}
+function projectForecast(project:any,projectRoles:any[],roles:any[],items:any[]=[],people:any[]=[]){
   const ongoing=!!project?.ongoing
   if(!ongoing&&(!project?.start_date||!project?.end_date))return{total:0,byRole:[] as any[],days:0,unset:true}
-  const rows=projectRoles.filter(r=>r.project_id===project.id)
-  if(ongoing){
-    const committedDays=items.filter((it:any)=>it.parent_project===project.name&&it.start_date&&it.end_date)
-      .reduce((s:number,it:any)=>s+workingDays(it.start_date,it.end_date),0)
-    const byRole=rows.map(r=>{
-      const role=roles.find((x:any)=>x.id===r.role_id)
-      const rate=role?.hourly_rate||0
-      const cost=rowMonthlyCost(r,rate,project,items).reduce((s,m)=>s+m.cost,0)*(r.headcount||1)
-      return{role_id:r.role_id,role:role?.name||'(deleted role)',headcount:r.headcount,allocation_pct:r.allocation_pct,rate,cost}
-    })
-    return{total:byRole.reduce((a,r)=>a+r.cost,0),byRole,days:committedDays,unset:false}
-  }
-  const days=workingDays(project.start_date,project.end_date)
-  const byRole=rows.map(r=>{
-    const role=roles.find((x:any)=>x.id===r.role_id)
-    const cost=days*8*(r.allocation_pct/100)*(r.headcount||1)*(role?.hourly_rate||0)
-    return{role_id:r.role_id,role:role?.name||'(deleted role)',headcount:r.headcount,allocation_pct:r.allocation_pct,rate:role?.hourly_rate||0,cost}
-  })
+  const lines=projectBudgetLines(project,projectRoles,roles,people,items)
+  const byRole=lines.map(l=>({role_id:l.role?.id||l.row.role_id,role:l.named?`${l.label} (${l.roleName})`:l.roleName,headcount:l.headcount,allocation_pct:l.allocation_pct,rate:l.rate,cost:l.cost}))
+  const days=ongoing
+    ?items.filter((it:any)=>it.parent_project===project.name&&it.start_date&&it.end_date).reduce((s:number,it:any)=>s+workingDays(it.start_date,it.end_date),0)
+    :workingDays(project.start_date,project.end_date)
   return{total:byRole.reduce((a,r)=>a+r.cost,0),byRole,days,unset:false}
 }
 // Layer 2: actuals — named people on committed items, rolled up to the project.
@@ -1191,7 +1197,7 @@ function ProjectDetail({project,items,setItems,projects,setProjects,milestones,s
 
         {/* Budget */}
         {spaceOf(project)==='work'&&(()=>{
-          const fc=projectForecast(project,projectRoles,roles,items)
+          const fc=projectForecast(project,projectRoles,roles,items,people)
           const ac=projectActual(project,items,itemAssignments,people,roles)
           const projRoleRows=projectRoles.filter((r:any)=>r.project_id===project.id)
           const bStatus=project.budget_status||'draft'
@@ -7114,8 +7120,460 @@ function SprintsTab({items,setItems,epics=[],setEpics,projects,projectRoles,peop
     </div>
   )
 }
-function BudgetTab({roles,setRoles,people,setPeople,projects,items,projectRoles,itemAssignments,qBudgets,setQBudgets}:any){
-  const [view,setView]=useState('dashboard') // dashboard | capacity | rf | vendor | roster | rates
+// ── Budget: portfolio model shared by the Dashboard, the Projects breakdown and the Excel export ──
+// One record per initiative: its roster lines costed by month, rolled into fiscal years
+// and quarters (Deckers FY, Apr–Mar), plus the hours actually logged on its items.
+const fyKeyOf=(monthKey:string)=>fyOf(`${monthKey}-15`)
+const fyRange=(fy:number)=>`Apr ${fy-1} – Mar ${fy}`
+const fmtK=(n:number)=>{
+  const a=Math.abs(n),sign=n<0?'-':''
+  if(a>=1e6)return`${sign}$${(a/1e6).toFixed(a>=1e7?1:2)}M`
+  if(a>=1e3)return`${sign}$${Math.round(a/1e3)}k`
+  return`${sign}$${Math.round(a)}`
+}
+const fmtShortDate=(iso:string|null|undefined)=>iso?new Date(iso+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'—'
+const BUDGET_STATUS_COLOR:any={approved:'#27AE60',requested:'#5DADE2',draft:'#7A8FA6',rejected:'#E74C3C'}
+const budgetStatusOf=(p:any)=>p?.budget_status||'draft'
+function budgetPortfolio(projects:any[],projectRoles:any[],roles:any[],people:any[],items:any[],itemAssignments:any[]){
+  return projects.map((project:any)=>{
+    const unset=!project.ongoing&&(!project.start_date||!project.end_date)
+    const lines=projectBudgetLines(project,projectRoles,roles,people,items).map((l:any)=>{
+      const byFy=new Map<number,{cost:number,hours:number,q:number[]}>()
+      for(const m of l.months){
+        const{fy,quarter}=fyKeyOf(m.key)
+        const cur=byFy.get(fy)||{cost:0,hours:0,q:[0,0,0,0]}
+        cur.cost+=m.cost;cur.hours+=m.hours;cur.q[quarter-1]+=m.cost
+        byFy.set(fy,cur)
+      }
+      const split=splitCapexOpex(l.cost,l.role,project.budget_type)
+      return{...l,byFy,capex:split.capex,opex:split.opex}
+    })
+    const byFy=new Map<number,{cost:number,capex:number,opex:number,q:number[]}>()
+    for(const l of lines){
+      for(const[fy,v] of l.byFy.entries()){
+        const cur=byFy.get(fy)||{cost:0,capex:0,opex:0,q:[0,0,0,0]}
+        const sp=splitCapexOpex(v.cost,l.role,project.budget_type)
+        cur.cost+=v.cost;cur.capex+=sp.capex;cur.opex+=sp.opex
+        v.q.forEach((c:number,i:number)=>cur.q[i]+=c)
+        byFy.set(fy,cur)
+      }
+    }
+    const ac=projectActual(project,items,itemAssignments,people,roles)
+    const actualByFy=new Map<number,number>()
+    for(const row of ac.rows)for(const m of monthlyHoursCost(row.hours,row.rate,row.item_start,row.item_end)){
+      const{fy}=fyKeyOf(m.key);actualByFy.set(fy,(actualByFy.get(fy)||0)+m.cost)
+    }
+    const total=lines.reduce((s:number,l:any)=>s+l.cost,0)
+    const capex=lines.reduce((s:number,l:any)=>s+l.capex,0)
+    const done=PROJECT_TERMINAL.includes(project.status)
+    const today=localISO(new Date())
+    const end=project.ongoing?null:project.end_date
+    const elapsedPct=(!project.start_date||!end)?null:Math.min(100,Math.max(0,Math.round(((+new Date(today+'T12:00:00'))-(+new Date(project.start_date+'T12:00:00')))/Math.max(1,(+new Date(end+'T12:00:00'))-(+new Date(project.start_date+'T12:00:00')))*100)))
+    return{project,lines,unset,total,capex,opex:total-capex,byFy,actual:ac.total,actualRows:ac.rows,actualByFy,done,
+      status:budgetStatusOf(project),elapsedPct,spentPct:total>0?Math.round(ac.total/total*100):null,
+      named:lines.filter((l:any)=>l.named),tbh:lines.filter((l:any)=>!l.named)}
+  })
+}
+const fyCostOf=(r:any,fy:number)=>r.byFy.get(fy)?.cost||0
+
+// ── Dashboard: the FY at a glance and what needs attention ──
+function BudgetDashboardView({portfolio,fy,setFy,fyOptions,people,roles,projects,projectRoles,items,openProject}:any){
+  const curFy=fyOf(localISO(new Date())).fy
+  const curQ=fyOf(localISO(new Date())).quarter
+  const inFy=portfolio.filter((r:any)=>fyCostOf(r,fy)>0)
+  const approved=inFy.filter((r:any)=>r.status==='approved')
+  const pending=inFy.filter((r:any)=>r.status!=='approved'&&r.status!=='rejected')
+  const sumFy=(rows:any[])=>rows.reduce((s:number,r:any)=>s+fyCostOf(r,fy),0)
+  const approvedTotal=sumFy(approved),pendingTotal=sumFy(pending),planTotal=approvedTotal+pendingTotal
+  const capexTotal=[...approved,...pending].reduce((s:number,r:any)=>s+(r.byFy.get(fy)?.capex||0),0)
+  // What the active roster costs over the FY whether or not it's on a project — the ceiling the plan draws from.
+  const fyMonths=[1,2,3,4].flatMap(q=>fiscalQuarterMonthKeys(fy,q))
+  const activePeople=people.filter((p:any)=>p.active!==false)
+  const rosterQ=[1,2,3,4].map(q=>fiscalQuarterMonthKeys(fy,q).reduce((s:number,k:string)=>s+activePeople.reduce((t:number,p:any)=>t+personMonthCost(p,k,roles),0),0))
+  const rosterTotal=rosterQ.reduce((a,b)=>a+b,0)
+  const namedPlanQ=[0,1,2,3].map(qi=>[...approved,...pending].reduce((s:number,r:any)=>s+r.named.reduce((t:number,l:any)=>t+(l.byFy.get(fy)?.q[qi]||0),0),0))
+  const namedPlan=namedPlanQ.reduce((a,b)=>a+b,0)
+  const tbhPlan=[...approved,...pending].reduce((s:number,r:any)=>s+r.tbh.reduce((t:number,l:any)=>t+(l.byFy.get(fy)?.cost||0),0),0)
+  const actualFy=portfolio.reduce((s:number,r:any)=>s+(r.actualByFy.get(fy)||0),0)
+  const liveInFy=inFy.filter((r:any)=>r.project.start_date&&r.project.start_date<=localISO(new Date()))
+  const withActuals=liveInFy.filter((r:any)=>(r.actualByFy.get(fy)||0)>0)
+  const qApproved=[0,1,2,3].map(i=>approved.reduce((s:number,r:any)=>s+(r.byFy.get(fy)?.q[i]||0),0))
+  const qPending=[0,1,2,3].map(i=>pending.reduce((s:number,r:any)=>s+(r.byFy.get(fy)?.q[i]||0),0))
+  const qMax=Math.max(1,...[0,1,2,3].map(i=>Math.max(qApproved[i]+qPending[i],rosterQ[i])))
+
+  // ── Insights — each one names the projects or people behind it ──
+  const insights:{sev:'critical'|'warning'|'info'|'good',text:any,key:string}[]=[]
+  const today=localISO(new Date())
+  const soon=localISO(new Date(Date.now()+45*86400000))
+  const unapprovedLive=portfolio.filter((r:any)=>!r.done&&r.status!=='approved'&&r.total>0&&r.project.start_date&&r.project.start_date<=soon)
+    .sort((a:any,b:any)=>b.total-a.total)
+  if(unapprovedLive.length){
+    const started=unapprovedLive.filter((r:any)=>r.project.start_date<=today)
+    insights.push({sev:'critical',key:'unapproved',text:<><b>{fmtK(unapprovedLive.reduce((s:number,r:any)=>s+r.total,0))}</b> of work is running or starts within 45 days without an approved budget ({started.length} already started): {unapprovedLive.slice(0,5).map((r:any,i:number)=><span key={r.project.id}>{i?', ':''}<ProjLink r={r} openProject={openProject}/> <span style={{color:'#7A8FA6'}}>{fmtK(r.total)}</span></span>)}{unapprovedLive.length>5?` and ${unapprovedLive.length-5} more`:''}.</>})
+  }
+  // People planned past 100% in any month of the FY
+  const{perPerson,byProject}=capacityByMonth(projects,projectRoles,people,roles,items)
+  const overs:any[]=[]
+  for(const p of activePeople){
+    const pm=perPerson.get(p.id);if(!pm)continue
+    let worst:any=null
+    for(const k of fyMonths){const v=pm.get(k);if(v&&v.pct>100.5&&(!worst||v.pct>worst.pct))worst={key:k,pct:v.pct}}
+    if(worst){
+      const months=fyMonths.filter(k=>(pm.get(k)?.pct||0)>100.5).length
+      overs.push({person:p,worst,months,projects:(byProject.get(p.id)?.get(worst.key)||[]).map((x:any)=>`${x.project} ${Math.round(x.pct)}%`)})
+    }
+  }
+  overs.sort((a,b)=>b.worst.pct-a.worst.pct)
+  if(overs.length)insights.push({sev:'warning',key:'over',text:<><b>{overs.length} {overs.length===1?'person is':'people are'} planned over 100%</b> in FY{fy}: {overs.slice(0,3).map((o:any,i:number)=><span key={o.person.id}>{i?'; ':''}<b style={{color:'#F4F6F8'}}>{o.person.name}</b> peaks at {Math.round(o.worst.pct)}% in {monthLabel(o.worst.key)} ({o.months} month{o.months!==1?'s':''} over; {o.projects.join(', ')})</span>)}{overs.length>3?` and ${overs.length-3} more`:''}. Those months are costed twice.</>})
+  if(rosterTotal>0){
+    const pct=Math.round(namedPlan/rosterTotal*100)
+    if(pct<85)insights.push({sev:'info',key:'bench',text:<>Named people are planned on projects for <b>{pct}%</b> of what the roster costs in FY{fy} ({fmtK(namedPlan)} of {fmtK(rosterTotal)}). About <b>{fmtK(rosterTotal-namedPlan)}</b> of roster time has no project behind it yet.</>})
+    else if(pct>105)insights.push({sev:'warning',key:'bench',text:<>Named people are planned for <b>{pct}%</b> of what the roster costs in FY{fy} ({fmtK(namedPlan)} vs {fmtK(rosterTotal)}): more work than the team can carry.</>})
+  }
+  if(tbhPlan>0){
+    const tbhProjects=inFy.filter((r:any)=>r.tbh.some((l:any)=>(l.byFy.get(fy)?.cost||0)>0))
+    insights.push({sev:'info',key:'tbh',text:<><b>{fmtK(tbhPlan)}</b> of FY{fy} is for roles with nobody named yet, on {tbhProjects.length} project{tbhProjects.length!==1?'s':''}: {tbhProjects.slice(0,5).map((r:any,i:number)=><span key={r.project.id}>{i?', ':''}<ProjLink r={r} openProject={openProject}/></span>)}{tbhProjects.length>5?` and ${tbhProjects.length-5} more`:''}.</>})
+  }
+  const noDates=portfolio.filter((r:any)=>!r.done&&r.unset)
+  if(noDates.length)insights.push({sev:'warning',key:'nodates',text:<><b>{noDates.length} open project{noDates.length!==1?'s have':' has'} no dates</b>, so {noDates.length!==1?'they cost':'it costs'} $0 here{noDates.some((r:any)=>r.lines.length)?' even though some have people on them':''}: {noDates.slice(0,6).map((r:any,i:number)=><span key={r.project.id}>{i?', ':''}<ProjLink r={r} openProject={openProject}/>{r.lines.length?<span style={{color:'#7A8FA6'}}> ({r.lines.length} on roster)</span>:null}</span>)}{noDates.length>6?` and ${noDates.length-6} more`:''}.</>})
+  const noRoster=portfolio.filter((r:any)=>!r.done&&!r.unset&&r.lines.length===0&&((r.project.end_date||'9999')>=fyRangeStart(fy))&&((r.project.start_date||'')<=fyRangeEnd(fy)))
+  if(noRoster.length)insights.push({sev:'warning',key:'noroster',text:<><b>{noRoster.length} dated project{noRoster.length!==1?'s have':' has'} nobody on the roster</b>, so {noRoster.length!==1?'they show':'it shows'} no cost: {noRoster.map((r:any,i:number)=><span key={r.project.id}>{i?', ':''}<ProjLink r={r} openProject={openProject}/></span>)}.</>})
+  const burning=portfolio.filter((r:any)=>!r.done&&r.elapsedPct!=null&&r.spentPct!=null&&r.spentPct-r.elapsedPct>15)
+  if(burning.length)insights.push({sev:'critical',key:'burn',text:<><b>Spending ahead of schedule:</b> {burning.map((r:any,i:number)=><span key={r.project.id}>{i?', ':''}<ProjLink r={r} openProject={openProject}/> ({r.spentPct}% spent, {r.elapsedPct}% of time gone)</span>)}.</>})
+  if(liveInFy.length&&withActuals.length<liveInFy.length)insights.push({sev:'info',key:'actuals',text:<>Actuals only count hours assigned on items. <b>{withActuals.length} of {liveInFy.length}</b> projects running in FY{fy} have any, so the actual figure understates real spend.</>})
+  if(planTotal>0){
+    const top=[...inFy].sort((a:any,b:any)=>fyCostOf(b,fy)-fyCostOf(a,fy)).slice(0,3)
+    const share=Math.round(top.reduce((s:number,r:any)=>s+fyCostOf(r,fy),0)/planTotal*100)
+    insights.push({sev:'good',key:'top',text:<>The three biggest projects are <b>{share}%</b> of the FY{fy} plan: {top.map((r:any,i:number)=><span key={r.project.id}>{i?', ':''}<ProjLink r={r} openProject={openProject}/> <span style={{color:'#7A8FA6'}}>{fmtK(fyCostOf(r,fy))}</span></span>)}.</>})
+  }
+  const sevStyle:any={critical:{c:'#E74C3C',i:'⛔',l:'Act now'},warning:{c:'#E8B95A',i:'⚠',l:'Check'},info:{c:'#5DADE2',i:'ℹ',l:'Note'},good:{c:'#27AE60',i:'✓',l:'Context'}}
+  const sevOrder:any={critical:0,warning:1,info:2,good:3}
+  insights.sort((a,b)=>sevOrder[a.sev]-sevOrder[b.sev])
+
+  const ranked=[...inFy].sort((a:any,b:any)=>fyCostOf(b,fy)-fyCostOf(a,fy))
+  const rankMax=Math.max(1,...ranked.map((r:any)=>fyCostOf(r,fy)))
+  const tile={background:'#12202F',border:'1px solid #243447',borderRadius:10,padding:'14px 18px',flex:1,minWidth:170}
+  const tLabel={fontSize:10,fontWeight:700,letterSpacing:0.6,color:'#7A8FA6',textTransform:'uppercase' as const}
+  const tBig={fontSize:24,fontWeight:800,color:'#F4F6F8',margin:'4px 0 2px'}
+  const tSub={fontSize:11,color:'#7A8FA6'}
+  return(
+    <div>
+      <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:14,flexWrap:'wrap' as const}}>
+        <FyPicker fy={fy} setFy={setFy} fyOptions={fyOptions}/>
+        <span style={{fontSize:12,color:'#7A8FA6'}}>{fyRange(fy)}{fy===curFy?` · today is in Q${curQ}`:''}</span>
+        <span style={{fontSize:11,color:'#5C6E80',marginLeft:'auto'}}>Includes finished projects' spend in the year. Forecast = roster × allocation × project dates.</span>
+      </div>
+      <div style={{display:'flex',gap:12,marginBottom:16,flexWrap:'wrap' as const}}>
+        <div style={tile}>
+          <div style={tLabel}>FY{fy} plan</div>
+          <div style={tBig}>{fmtUSD(planTotal)}</div>
+          <div style={{display:'flex',height:6,borderRadius:3,overflow:'hidden',background:'#0D1B2A',margin:'6px 0 5px',gap:2}}>
+            <div title={`Approved ${fmtUSD(approvedTotal)}`} style={{width:`${planTotal?approvedTotal/planTotal*100:0}%`,background:'#27AE60'}}/>
+            <div title={`Not yet approved ${fmtUSD(pendingTotal)}`} style={{flex:1,background:'#5DADE2',opacity:pendingTotal?1:0}}/>
+          </div>
+          <div style={tSub}><span style={{color:'#27AE60'}}>■</span> Approved {fmtK(approvedTotal)} · <span style={{color:'#5DADE2'}}>■</span> Not approved {fmtK(pendingTotal)}</div>
+        </div>
+        <div style={tile}>
+          <div style={tLabel}>Approved</div>
+          <div style={{...tBig,color:'#27AE60'}}>{fmtUSD(approvedTotal)}</div>
+          <div style={tSub}>{approved.length} project{approved.length!==1?'s':''} · {planTotal?Math.round(approvedTotal/planTotal*100):0}% of the plan</div>
+        </div>
+        <div style={tile}>
+          <div style={tLabel}>Waiting on approval</div>
+          <div style={{...tBig,color:'#5DADE2'}}>{fmtUSD(pendingTotal)}</div>
+          <div style={tSub}>{pending.length} draft or requested project{pending.length!==1?'s':''}</div>
+        </div>
+        <div style={tile}>
+          <div style={tLabel}>CapEx / OpEx</div>
+          <div style={tBig}>{planTotal?Math.round(capexTotal/planTotal*100):0}% <span style={{fontSize:13,color:'#7A8FA6',fontWeight:600}}>CapEx</span></div>
+          <div style={tSub}>{fmtK(capexTotal)} CapEx · {fmtK(planTotal-capexTotal)} OpEx</div>
+        </div>
+        <div style={tile}>
+          <div style={tLabel}>Roster cost</div>
+          <div style={tBig}>{fmtUSD(rosterTotal)}</div>
+          <div style={tSub}>{activePeople.length} active people · {rosterTotal?Math.round(namedPlan/rosterTotal*100):0}% planned on projects</div>
+        </div>
+        <div style={tile}>
+          <div style={tLabel}>Actuals logged</div>
+          <div style={tBig}>{fmtUSD(actualFy)}</div>
+          <div style={tSub}>hours on items · {withActuals.length} of {liveInFy.length} running projects</div>
+        </div>
+      </div>
+
+      <div style={{display:'grid',gridTemplateColumns:'minmax(360px,1fr) minmax(420px,1.3fr)',gap:16,marginBottom:16}}>
+        <div style={{background:'#12202F',border:'1px solid #243447',borderRadius:10,padding:'14px 18px'}}>
+          <div style={{display:'flex',alignItems:'baseline',gap:10,marginBottom:4}}>
+            <span style={{fontSize:13,fontWeight:800,color:'#F4F6F8'}}>FY{fy} by quarter</span>
+            <span style={{fontSize:10,color:'#7A8FA6',marginLeft:'auto',display:'flex',gap:10}}>
+              <span><span style={{color:'#27AE60'}}>■</span> Approved</span><span><span style={{color:'#5DADE2'}}>■</span> Not approved</span><span><span style={{color:'#C8973A'}}>━</span> Roster cost</span>
+            </span>
+          </div>
+          <div style={{display:'flex',alignItems:'flex-end',gap:18,height:190,padding:'22px 6px 0',borderBottom:'1px solid #243447'}}>
+            {[0,1,2,3].map(i=>{
+              const a=qApproved[i],p=qPending[i],tot=a+p
+              const isNow=fy===curFy&&i+1===curQ
+              return(
+                <div key={i} title={`Q${i+1}: ${fmtUSD(tot)} planned (approved ${fmtUSD(a)}, not approved ${fmtUSD(p)}); roster costs ${fmtUSD(rosterQ[i])}`}
+                  style={{flex:1,height:'100%',position:'relative' as const,display:'flex',flexDirection:'column' as const,justifyContent:'flex-end',alignItems:'center',cursor:'default'}}>
+                  <div style={{fontSize:11,fontWeight:700,color:'#F4F6F8',marginBottom:4}}>{tot?fmtK(tot):'—'}</div>
+                  <div style={{width:'62%',display:'flex',flexDirection:'column' as const,gap:2}}>
+                    {p>0&&<div style={{height:`${p/qMax*150}px`,background:'#5DADE2',borderRadius:a>0?'4px 4px 0 0':4}}/>}
+                    {a>0&&<div style={{height:`${a/qMax*150}px`,background:'#27AE60',borderRadius:p>0?0:'4px 4px 0 0'}}/>}
+                  </div>
+                  {rosterQ[i]>0&&<div style={{position:'absolute' as const,left:'12%',right:'12%',bottom:`${rosterQ[i]/qMax*150}px`,borderTop:'2px dashed #C8973A'}}/>}
+                  {isNow&&<div style={{position:'absolute' as const,top:-18,fontSize:9,fontWeight:700,color:'#C8973A'}}>NOW</div>}
+                </div>
+              )
+            })}
+          </div>
+          <div style={{display:'flex',gap:18,padding:'6px 6px 0'}}>
+            {[0,1,2,3].map(i=>{
+              const ms=fiscalQuarterMonthKeys(fy,i+1)
+              return<div key={i} style={{flex:1,textAlign:'center' as const,fontSize:11,color:'#B8C4D0',fontWeight:700}}>Q{i+1}<div style={{fontSize:9,color:'#5C6E80',fontWeight:500}}>{monthLabel(ms[0]).split(' ')[0]}–{monthLabel(ms[2])}</div></div>
+            })}
+          </div>
+          <table style={{width:'100%',borderCollapse:'collapse' as const,marginTop:14,fontSize:11}}>
+            <thead><tr>{['','Q1','Q2','Q3','Q4',`FY${fy}`].map((h,i)=><th key={i} style={{textAlign:i?'right' as const:'left' as const,padding:'4px 6px',color:'#7A8FA6',fontSize:10,fontWeight:700,borderBottom:'1px solid #243447'}}>{h}</th>)}</tr></thead>
+            <tbody>
+              {([['Approved',qApproved,'#27AE60'],['Not approved',qPending,'#5DADE2'],['Total plan',qApproved.map((a,i)=>a+qPending[i]),'#F4F6F8'],['Roster cost',rosterQ,'#C8973A'],['Plan vs roster',qApproved.map((a,i)=>a+qPending[i]-rosterQ[i]),'']] as [string,number[],string][]).map(([label,vals,c])=>(
+                <tr key={label}>
+                  <td style={{padding:'4px 6px',color:'#B8C4D0',borderBottom:'1px solid #1A2838',whiteSpace:'nowrap' as const}}>{c&&<span style={{color:c}}>■ </span>}{label}</td>
+                  {[...vals,vals.reduce((a,b)=>a+b,0)].map((v,i)=><td key={i} style={{padding:'4px 6px',textAlign:'right' as const,borderBottom:'1px solid #1A2838',fontWeight:i===4||label==='Total plan'?700:400,color:label==='Plan vs roster'?(v>0?'#E8B95A':'#7A8FA6'):'#F4F6F8'}}>{label==='Plan vs roster'&&v>0?'+':''}{fmtK(v)}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div style={{fontSize:10,color:'#5C6E80',marginTop:6}}>Plan includes open roles, so it can run above the roster's cost when those roles get filled by new people.</div>
+        </div>
+
+        <div style={{background:'#12202F',border:'1px solid #243447',borderRadius:10,padding:'14px 18px'}}>
+          <div style={{fontSize:13,fontWeight:800,color:'#F4F6F8',marginBottom:10}}>What needs attention</div>
+          {insights.length===0&&<div style={{fontSize:12,color:'#7A8FA6',fontStyle:'italic'}}>Nothing stands out for FY{fy}.</div>}
+          {insights.map(ins=>(
+            <div key={ins.key} style={{display:'flex',gap:10,padding:'8px 0',borderTop:'1px solid #1A2838',fontSize:12,color:'#B8C4D0',lineHeight:1.5}}>
+              <span title={sevStyle[ins.sev].l} style={{flexShrink:0,width:62,fontSize:9,fontWeight:800,color:sevStyle[ins.sev].c,letterSpacing:0.4,paddingTop:2}}>{sevStyle[ins.sev].i} {sevStyle[ins.sev].l.toUpperCase()}</span>
+              <span>{ins.text}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div style={{background:'#12202F',border:'1px solid #243447',borderRadius:10,padding:'14px 18px'}}>
+        <div style={{display:'flex',alignItems:'baseline',gap:10,marginBottom:10}}>
+          <span style={{fontSize:13,fontWeight:800,color:'#F4F6F8'}}>Where FY{fy} goes</span>
+          <span style={{fontSize:11,color:'#7A8FA6'}}>{ranked.length} project{ranked.length!==1?'s':''} with cost in the year · click one for its breakdown</span>
+        </div>
+        {ranked.length===0&&<div style={{fontSize:12,color:'#7A8FA6',fontStyle:'italic'}}>No project has cost in FY{fy}.</div>}
+        {ranked.map((r:any)=>{
+          const v=fyCostOf(r,fy)
+          return(
+            <div key={r.project.id} onClick={()=>openProject(r.project.id)} title={`${r.project.name}: ${fmtUSD(v)} in FY${fy} · ${r.status}`}
+              style={{display:'grid',gridTemplateColumns:'260px 1fr 90px 46px',alignItems:'center',gap:10,padding:'4px 0',cursor:'pointer'}}>
+              <span style={{fontSize:12,color:'#F4F6F8',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap' as const,display:'flex',alignItems:'center',gap:6}}>
+                <span style={{width:8,height:8,borderRadius:2,background:r.project.color||'#3A4A5E',flexShrink:0}}/>{r.project.name}
+                {r.done&&<span style={{fontSize:9,color:'#16A085',fontWeight:700}}>DONE</span>}
+              </span>
+              <div style={{height:12,background:'#0D1B2A',borderRadius:3}}>
+                <div style={{width:`${v/rankMax*100}%`,height:'100%',background:BUDGET_STATUS_COLOR[r.status]||'#7A8FA6',borderRadius:'0 4px 4px 0',minWidth:2}}/>
+              </div>
+              <span style={{fontSize:12,fontWeight:700,color:'#F4F6F8',textAlign:'right' as const}}>{fmtUSD(v)}</span>
+              <span style={{fontSize:10,color:'#7A8FA6',textAlign:'right' as const}}>{planTotal?Math.round(v/planTotal*100):0}%</span>
+            </div>
+          )
+        })}
+        {ranked.length>0&&<div style={{fontSize:10,color:'#7A8FA6',marginTop:8,display:'flex',gap:12}}>
+          {['approved','requested','draft'].map(s=><span key={s}><span style={{color:BUDGET_STATUS_COLOR[s]}}>■</span> {s[0].toUpperCase()+s.slice(1)}</span>)}
+        </div>}
+      </div>
+    </div>
+  )
+}
+const fyRangeStart=(fy:number)=>`${fy-1}-04-01`
+const fyRangeEnd=(fy:number)=>`${fy}-03-31`
+function ProjLink({r,openProject}:any){
+  return<span onClick={(e)=>{e.stopPropagation();openProject(r.project.id)}} style={{color:'#F4F6F8',fontWeight:600,cursor:'pointer',borderBottom:'1px dotted #5C6E80'}}>{r.project.name}</span>
+}
+function FyPicker({fy,setFy,fyOptions}:any){
+  return(
+    <div style={{display:'flex',gap:3}}>
+      {fyOptions.map((f:number)=>(
+        <button key={f} onClick={()=>setFy(f)} style={{background:fy===f?'#5DADE2':'#12202F',color:fy===f?'#0D1B2A':'#B8C4D0',border:'1px solid '+(fy===f?'#5DADE2':'#243447'),borderRadius:6,padding:'5px 12px',fontSize:12,fontWeight:800,cursor:'pointer'}}>FY{f}</button>
+      ))}
+    </div>
+  )
+}
+
+// ── Projects: every initiative with its dates, people, cost and fiscal-year split ──
+function BudgetProjectsView({portfolio,fy,setFy,fyOptions,expanded,setExpanded,onOpenProject,focus}:any){
+  const [show,setShow]=useState('open') // open | all | done
+  // Arriving from the dashboard: make sure the project is listed, then scroll to it.
+  useEffect(()=>{
+    if(!focus)return
+    const r=portfolio.find((x:any)=>x.project.id===focus.id)
+    if(r?.done)setShow((s:string)=>s==='open'?'all':s)
+    setTimeout(()=>document.getElementById(`budget-proj-${focus.id}`)?.scrollIntoView({block:'center',behavior:'smooth'}),60)
+  },[focus])
+  const [bFilter,setBFilter]=useState('all') // all | approved | pending
+  const [team,setTeam]=useState('All')
+  const [q,setQ]=useState('')
+  const [sort,setSort]=useState('start') // start | fy | total | name
+  const teams=[...new Set(portfolio.map((r:any)=>r.project.team).filter(Boolean))].sort() as string[]
+  const rows=portfolio.filter((r:any)=>{
+    if(show==='open'&&r.done)return false
+    if(show==='done'&&!r.done)return false
+    if(bFilter==='approved'&&r.status!=='approved')return false
+    if(bFilter==='pending'&&r.status==='approved')return false
+    if(team!=='All'&&r.project.team!==team)return false
+    if(q){const s=q.toLowerCase();if(!r.project.name.toLowerCase().includes(s)&&!r.lines.some((l:any)=>l.label.toLowerCase().includes(s)))return false}
+    return true
+  }).sort((a:any,b:any)=>{
+    if(sort==='fy')return fyCostOf(b,fy)-fyCostOf(a,fy)
+    if(sort==='total')return b.total-a.total
+    if(sort==='name')return a.project.name.localeCompare(b.project.name)
+    return(a.project.start_date||'9999').localeCompare(b.project.start_date||'9999')
+  })
+  const fys=fyOptions
+  const tot=(f:(r:any)=>number)=>rows.reduce((s:number,r:any)=>s+f(r),0)
+  const TH={padding:'7px 8px',borderBottom:'1px solid #243447',fontSize:10,fontWeight:700,letterSpacing:0.4,color:'#7A8FA6',textAlign:'left' as const,whiteSpace:'nowrap' as const,position:'sticky' as const,top:0,background:'#0D1B2A',zIndex:1}
+  const TD={padding:'8px 8px',borderBottom:'1px solid #1A2838',fontSize:12,color:'#B8C4D0',verticalAlign:'top' as const}
+  const num={textAlign:'right' as const,whiteSpace:'nowrap' as const}
+  const fyCell=(f:number)=>f===fy?{background:'rgba(93,173,226,0.08)'}:{}
+  const sel={background:'#12202F',border:'1px solid #243447',borderRadius:6,color:'#F4F6F8',fontSize:12,padding:'5px 8px'}
+  const toggle=(id:string)=>setExpanded((e:any)=>({...e,[id]:!e[id]}))
+  const allOpen=rows.length>0&&rows.every((r:any)=>expanded[r.project.id])
+  return(
+    <div>
+      <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:12,flexWrap:'wrap' as const}}>
+        <FyPicker fy={fy} setFy={setFy} fyOptions={fyOptions}/>
+        <select value={show} onChange={e=>setShow(e.target.value)} style={sel}><option value="open">Open projects</option><option value="all">Open + done</option><option value="done">Done only</option></select>
+        <select value={bFilter} onChange={e=>setBFilter(e.target.value)} style={sel}><option value="all">Any budget status</option><option value="approved">Approved</option><option value="pending">Not approved</option></select>
+        <select value={team} onChange={e=>setTeam(e.target.value)} style={sel}><option value="All">All teams</option>{teams.map(t=><option key={t}>{t}</option>)}</select>
+        <input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search project or person" style={{...sel,width:190}}/>
+        <select value={sort} onChange={e=>setSort(e.target.value)} style={sel}><option value="start">Sort: start date</option><option value="fy">Sort: FY{fy} cost</option><option value="total">Sort: total cost</option><option value="name">Sort: name</option></select>
+        <button onClick={()=>setExpanded(allOpen?{}:Object.fromEntries(rows.map((r:any)=>[r.project.id,true])))} style={{...sel,cursor:'pointer',color:'#7A8FA6'}}>{allOpen?'Collapse all':'Expand all'}</button>
+        <span style={{marginLeft:'auto',fontSize:11,color:'#7A8FA6'}}>{rows.length} project{rows.length!==1?'s':''} · FY{fy} {fmtUSD(tot(r=>fyCostOf(r,fy)))}</span>
+      </div>
+      <div style={{overflowX:'auto',border:'1px solid #243447',borderRadius:10}}>
+        <table style={{width:'100%',borderCollapse:'collapse' as const,minWidth:1100}}>
+          <thead><tr>
+            <th style={{...TH,width:250}}>Project</th>
+            <th style={TH}>Status</th>
+            <th style={TH}>Budget</th>
+            <th style={TH}>Dates</th>
+            <th style={{...TH,minWidth:200}}>Who's assigned</th>
+            {fys.map((f:number)=><th key={f} style={{...TH,...num,...fyCell(f),color:f===fy?'#5DADE2':'#7A8FA6'}}>FY{f}</th>)}
+            <th style={{...TH,...num}}>Total</th>
+            <th style={{...TH,...num}} title="Hours assigned on the project's items × rate">Actual</th>
+          </tr></thead>
+          <tbody>
+            {rows.length===0&&<tr><td colSpan={7+fys.length} style={{...TD,fontStyle:'italic',color:'#7A8FA6'}}>No projects match.</td></tr>}
+            {rows.map((r:any)=>{
+              const p=r.project,open=!!expanded[p.id]
+              return[
+                <tr key={p.id} id={`budget-proj-${p.id}`} onClick={()=>toggle(p.id)} style={{cursor:'pointer',background:open?'#12202F':undefined}}>
+                  <td style={TD}>
+                    <div style={{display:'flex',alignItems:'center',gap:6}}>
+                      <span style={{fontSize:9,color:'#7A8FA6',width:8}}>{open?'▾':'▸'}</span>
+                      <span style={{width:8,height:8,borderRadius:2,background:p.color||'#3A4A5E',flexShrink:0}}/>
+                      <span style={{color:'#F4F6F8',fontWeight:700}}>{p.name}</span>
+                    </div>
+                    <div style={{fontSize:10,color:'#7A8FA6',marginLeft:22}}>{p.team||'No team'}{p.group_name?` · ${p.group_name}`:''}</div>
+                  </td>
+                  <td style={TD}><span style={{fontSize:10,fontWeight:700,color:sc(p.status)}}>{p.status||'—'}</span></td>
+                  <td style={TD}>
+                    <span style={{fontSize:9,fontWeight:800,color:BUDGET_STATUS_COLOR[r.status],border:'1px solid '+BUDGET_STATUS_COLOR[r.status],borderRadius:8,padding:'1px 7px'}}>{r.status.toUpperCase()}</span>
+                    <div style={{fontSize:10,color:'#7A8FA6',marginTop:3}}>{(p.budget_type||'build')==='support'?'Support · all OpEx':`Build · ${r.total?Math.round(r.capex/r.total*100):0}% CapEx`}</div>
+                  </td>
+                  <td style={{...TD,whiteSpace:'nowrap' as const}}>
+                    {r.unset?<span style={{color:'#E8B95A',fontStyle:'italic'}}>No dates</span>:<>
+                      <div style={{color:'#F4F6F8'}}>{fmtShortDate(p.start_date)} → {p.ongoing?'ongoing':fmtShortDate(p.end_date)}</div>
+                      <div style={{fontSize:10,color:'#7A8FA6'}}>{p.ongoing?'costed from dated items':`${Math.round(workingDays(p.start_date,p.end_date)/5)} wks`}{r.elapsedPct!=null&&!r.done&&r.elapsedPct>0&&r.elapsedPct<100?` · ${r.elapsedPct}% elapsed`:''}</div>
+                    </>}
+                  </td>
+                  <td style={TD}>
+                    {r.lines.length===0?<span style={{color:'#E8B95A',fontStyle:'italic',fontSize:11}}>Nobody on the roster</span>:
+                      <div style={{display:'flex',flexWrap:'wrap' as const,gap:4}}>
+                        {r.named.map((l:any)=><span key={l.row.id} title={`${l.label} · ${l.roleName} · ${l.allocation_pct}% · $${l.rate}/hr`} style={{fontSize:10,color:'#F4F6F8',background:'#1E3048',borderRadius:10,padding:'1px 7px',whiteSpace:'nowrap' as const}}>{l.label} <span style={{color:'#7A8FA6'}}>{l.allocation_pct}%</span></span>)}
+                        {r.tbh.map((l:any)=><span key={l.row.id} title={`Nobody named yet · ${l.headcount}× ${l.roleName} at ${l.allocation_pct}%`} style={{fontSize:10,color:'#E8B95A',border:'1px dashed #5C4A1F',borderRadius:10,padding:'0 7px',whiteSpace:'nowrap' as const}}>{l.headcount>1?`${l.headcount}× `:''}{l.roleName} (open)</span>)}
+                      </div>}
+                  </td>
+                  {fys.map((f:number)=>{const v=fyCostOf(r,f);return<td key={f} style={{...TD,...num,...fyCell(f),color:v?(f===fy?'#F4F6F8':'#B8C4D0'):'#3A4A5E',fontWeight:f===fy?700:400}}>{v?fmtUSD(v):'—'}</td>})}
+                  <td style={{...TD,...num,color:'#F4F6F8',fontWeight:700}}>{r.total?fmtUSD(r.total):'—'}</td>
+                  <td style={{...TD,...num,color:r.actual?(r.actual>r.total?'#E74C3C':'#27AE60'):'#3A4A5E'}}>{r.actual?fmtUSD(r.actual):'—'}{r.spentPct!=null&&r.actual>0&&<div style={{fontSize:10,color:'#7A8FA6'}}>{r.spentPct}% of plan</div>}</td>
+                </tr>,
+                open&&<tr key={p.id+'-x'}><td colSpan={7+fys.length} style={{padding:'0 12px 14px 34px',background:'#12202F',borderBottom:'1px solid #243447'}}>
+                  <ProjectBudgetDetail r={r} fy={fy} fys={fys} onOpenProject={onOpenProject}/>
+                </td></tr>,
+              ]
+            })}
+          </tbody>
+          {rows.length>0&&<tfoot><tr>
+            <td colSpan={5} style={{...TD,color:'#F4F6F8',fontWeight:800,borderTop:'2px solid #243447'}}>Total · {rows.length} project{rows.length!==1?'s':''}</td>
+            {fys.map((f:number)=><td key={f} style={{...TD,...num,...fyCell(f),color:'#F4F6F8',fontWeight:800,borderTop:'2px solid #243447'}}>{fmtUSD(tot(r=>fyCostOf(r,f)))}</td>)}
+            <td style={{...TD,...num,color:'#F4F6F8',fontWeight:800,borderTop:'2px solid #243447'}}>{fmtUSD(tot(r=>r.total))}</td>
+            <td style={{...TD,...num,color:'#F4F6F8',fontWeight:800,borderTop:'2px solid #243447'}}>{fmtUSD(tot(r=>r.actual))}</td>
+          </tr></tfoot>}
+        </table>
+      </div>
+      <div style={{fontSize:10,color:'#5C6E80',marginTop:8}}>Fiscal year runs April to March. Each person's cost = working days in the project's dates × 8h × allocation × their rate; open roles use the rate card × headcount. Projects marked ongoing are costed from their dated items.</div>
+    </div>
+  )
+}
+function ProjectBudgetDetail({r,fy,fys:allFys,onOpenProject}:any){
+  const p=r.project
+  const fys=allFys.filter((f:number)=>f===fy||(r.byFy.get(f)?.cost||0)>0)
+  const fyv=r.byFy.get(fy)
+  const TH={padding:'6px 8px',fontSize:10,fontWeight:700,color:'#7A8FA6',textAlign:'left' as const,borderBottom:'1px solid #243447',whiteSpace:'nowrap' as const}
+  const TD={padding:'5px 8px',fontSize:11,color:'#B8C4D0',borderBottom:'1px solid #1A2838'}
+  const num={textAlign:'right' as const,whiteSpace:'nowrap' as const}
+  const actualByPerson=new Map<string,{hours:number,cost:number}>()
+  for(const a of r.actualRows){const cur=actualByPerson.get(a.person)||{hours:0,cost:0};cur.hours+=a.hours;cur.cost+=a.cost;actualByPerson.set(a.person,cur)}
+  return(
+    <div style={{paddingTop:10}}>
+      <div style={{display:'flex',gap:18,flexWrap:'wrap' as const,fontSize:11,color:'#7A8FA6',marginBottom:10,alignItems:'center'}}>
+        {p.description&&<span style={{color:'#B8C4D0',maxWidth:520}}>{p.description.length>180?p.description.slice(0,180)+'…':p.description}</span>}
+        <span>FY{fy}: <b style={{color:'#F4F6F8'}}>{fmtUSD(fyv?.cost||0)}</b>{fyv?` (CapEx ${fmtK(fyv.capex)} · OpEx ${fmtK(fyv.opex)})`:''}</span>
+        {fyv&&<span>{fyv.q.map((c:number,i:number)=><span key={i} style={{marginRight:8}}>Q{i+1} <b style={{color:c?'#F4F6F8':'#3A4A5E'}}>{c?fmtK(c):'—'}</b></span>)}</span>}
+        {onOpenProject&&<button onClick={()=>onOpenProject(p)} style={{marginLeft:'auto',background:'none',border:'1px solid #243447',borderRadius:5,color:'#5DADE2',fontSize:11,padding:'3px 10px',cursor:'pointer'}}>Open project ↗</button>}
+      </div>
+      {r.lines.length===0?<div style={{fontSize:11,color:'#E8B95A',fontStyle:'italic'}}>No one is on this project's roster. Add people or roles on the project's Budget panel to cost it.</div>:
+      <table style={{borderCollapse:'collapse' as const,width:'100%'}}>
+        <thead><tr>
+          <th style={TH}>Person</th><th style={TH}>Role</th><th style={{...TH,...num}}>Rate</th><th style={{...TH,...num}}>Allocation</th><th style={{...TH,...num}}>Hours</th>
+          {fys.map((f:number)=><th key={f} style={{...TH,...num,color:f===fy?'#5DADE2':'#7A8FA6'}}>FY{f}</th>)}
+          {[1,2,3,4].map(qn=><th key={qn} style={{...TH,...num}}>FY{fy} Q{qn}</th>)}
+          <th style={{...TH,...num}}>Total</th><th style={{...TH,...num}}>Actual</th>
+        </tr></thead>
+        <tbody>
+          {r.lines.map((l:any)=>{
+            const act=l.person?actualByPerson.get(l.person.name):null
+            const lf=l.byFy.get(fy)
+            return(
+              <tr key={l.row.id}>
+                <td style={{...TD,color:l.named?'#F4F6F8':'#E8B95A',fontWeight:l.named?600:400,fontStyle:l.named?'normal':'italic'}}>{l.named?l.label:`Open role${l.headcount>1?` ×${l.headcount}`:''}`}{l.person?.vendor?<span style={{color:'#7A8FA6',fontWeight:400}}> · {l.person.vendor}</span>:null}</td>
+                <td style={TD}>{l.roleName}{l.person?.type?<span style={{color:'#7A8FA6'}}> · {l.person.type==='fte'?'FTE':'Contractor'}</span>:null}</td>
+                <td style={{...TD,...num}}>${l.rate}/hr</td>
+                <td style={{...TD,...num}}>{l.allocation_pct}%</td>
+                <td style={{...TD,...num}}>{Math.round(l.hours).toLocaleString('en-US')}</td>
+                {fys.map((f:number)=>{const v=l.byFy.get(f)?.cost||0;return<td key={f} style={{...TD,...num,color:v?(f===fy?'#F4F6F8':'#B8C4D0'):'#3A4A5E'}}>{v?fmtUSD(v):'—'}</td>})}
+                {[0,1,2,3].map(i=>{const v=lf?.q[i]||0;return<td key={i} style={{...TD,...num,color:v?'#B8C4D0':'#3A4A5E'}}>{v?fmtK(v):'—'}</td>})}
+                <td style={{...TD,...num,color:'#F4F6F8',fontWeight:700}}>{fmtUSD(l.cost)}</td>
+                <td style={{...TD,...num,color:act?'#27AE60':'#3A4A5E'}}>{act?`${fmtUSD(act.cost)} (${Math.round(act.hours)}h)`:'—'}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>}
+      {r.actualRows.some((a:any)=>!r.lines.some((l:any)=>l.person?.name===a.person))&&<div style={{fontSize:10,color:'#E8B95A',marginTop:6}}>Hours were logged by people not on this roster: {[...new Set(r.actualRows.filter((a:any)=>!r.lines.some((l:any)=>l.person?.name===a.person)).map((a:any)=>a.person))].join(', ')}.</div>}
+    </div>
+  )
+}
+
+function BudgetTab({roles,setRoles,people,setPeople,projects,items,projectRoles,itemAssignments,qBudgets,setQBudgets,onOpenProject}:any){
+  const [view,setView]=useState('dashboard') // dashboard | projects | capacity | rf | vendor | roster | rates
+  const [budgetFy,setBudgetFy]=useState<number>(()=>fyOf(localISO(new Date())).fy)
+  const [projExpanded,setProjExpanded]=useState<any>({})
+  const [projFocus,setProjFocus]=useState<any>(null)
   const [capSel,setCapSel]=useState<any>(null) // {personId,key} — capacity cell drill-down
   const [capActualSel,setCapActualSel]=useState<any>(null) // {personId,key} — Actual row drill-down
   const [rfFy,setRfFy]=useState<any>(null)
@@ -7173,9 +7631,13 @@ function BudgetTab({roles,setRoles,people,setPeople,projects,items,projectRoles,
     await supabase.from('people').delete().eq('id',id)
   }
 
+  const portfolio=budgetPortfolio(projects,projectRoles,roles,people,items,itemAssignments)
+  const curFyNum=fyOf(localISO(new Date())).fy
+  const fyOptions=[...new Set([curFyNum,...portfolio.flatMap((r:any)=>[...r.byFy.keys()].filter(f=>r.byFy.get(f).cost>0))])].sort((a:any,b:any)=>a-b) as number[]
+  const openBudgetProject=(id:string)=>{setView('projects');setProjExpanded((e:any)=>({...e,[id]:true}));setProjFocus({id,n:Date.now()})}
   const activeProjects=projects.filter((p:any)=>!PROJECT_TERMINAL.includes(p.status))
   const rollup=activeProjects.map((p:any)=>{
-    const fc=projectForecast(p,projectRoles,roles,items)
+    const fc=projectForecast(p,projectRoles,roles,items,people)
     const ac=projectActual(p,items,itemAssignments,people,roles)
     const elapsedPct=fc.unset?null:Math.min(100,Math.max(0,Math.round((Date.now()-(+new Date(p.start_date+'T12:00:00')))/((+new Date(p.end_date+'T12:00:00'))-(+new Date(p.start_date+'T12:00:00')))*100)))
     const spentPct=fc.total>0?Math.round(ac.total/fc.total*100):null
@@ -7216,6 +7678,39 @@ function BudgetTab({roles,setRoles,people,setPeople,projects,items,projectRoles,
       const boldRow=(ws:any,rowNum:number,color?:string)=>{
         ws.getRow(rowNum).eachCell((cell:any)=>{cell.font={bold:true,color:color?{argb:color}:undefined}})
       }
+
+      // ── 0. Project Breakdown (Projects tab) — every open or done project, its dates, people and FY split ──
+      const bdRows=[...portfolio].sort((a:any,b:any)=>(a.project.start_date||'9999').localeCompare(b.project.start_date||'9999'))
+      const wsB=wb.addWorksheet('Project Breakdown')
+      wsB.columns=[{header:'Project',key:'p',width:34},{header:'Team',key:'t',width:22},{header:'Status',key:'st',width:12},{header:'Budget Status',key:'bs',width:13},{header:'Budget Type',key:'bt',width:11},
+        {header:'Start',key:'s',width:12},{header:'End',key:'e',width:12},{header:'Assigned',key:'as',width:44},{header:'Open Roles',key:'or',width:24},
+        ...fyOptions.map((f:number)=>({header:`FY${f}`,key:`fy${f}`,width:13})),
+        {header:'Total Forecast',key:'tot',width:15},{header:'CapEx',key:'cx',width:13},{header:'OpEx',key:'ox',width:13},{header:'Actual to Date',key:'ac',width:15}]
+      for(const r of bdRows){
+        const row:any={p:r.project.name,t:r.project.team||'',st:r.project.status||'',bs:r.status,bt:r.project.budget_type||'build',
+          s:r.project.start_date||'',e:r.project.ongoing?'Ongoing':(r.project.end_date||''),
+          as:r.named.map((l:any)=>`${l.label} (${l.allocation_pct}%)`).join(', '),or:r.tbh.map((l:any)=>`${l.headcount>1?l.headcount+'× ':''}${l.roleName}`).join(', '),
+          tot:Math.round(r.total),cx:Math.round(r.capex),ox:Math.round(r.opex),ac:Math.round(r.actual)}
+        fyOptions.forEach((f:number)=>{row[`fy${f}`]=Math.round(fyCostOf(r,f))})
+        wsB.addRow(row)
+      }
+      const bTot:any={p:'TOTAL',tot:Math.round(bdRows.reduce((s:number,r:any)=>s+r.total,0)),cx:Math.round(bdRows.reduce((s:number,r:any)=>s+r.capex,0)),ox:Math.round(bdRows.reduce((s:number,r:any)=>s+r.opex,0)),ac:Math.round(bdRows.reduce((s:number,r:any)=>s+r.actual,0))}
+      fyOptions.forEach((f:number)=>{bTot[`fy${f}`]=Math.round(bdRows.reduce((s:number,r:any)=>s+fyCostOf(r,f),0))})
+      const tB=wsB.addRow(bTot)
+      styleSheet(wsB,{moneyCols:[...fyOptions.map((_:number,i:number)=>10+i),10+fyOptions.length,11+fyOptions.length,12+fyOptions.length,13+fyOptions.length],totalRow:tB.number})
+
+      // ── 0b. Project Roster by FY — one line per person or open role on each project ──
+      const wsR=wb.addWorksheet('Project Roster by FY')
+      wsR.columns=[{header:'Project',key:'p',width:34},{header:'Person',key:'n',width:22},{header:'Role',key:'r',width:18},{header:'Rate',key:'ra',width:10},{header:'Allocation',key:'al',width:11},{header:'Hours',key:'h',width:10},
+        ...fyOptions.flatMap((f:number)=>[1,2,3,4].map(qn=>({header:`FY${f} Q${qn}`,key:`f${f}q${qn}`,width:12}))),
+        ...fyOptions.map((f:number)=>({header:`FY${f}`,key:`fy${f}`,width:13})),{header:'Total',key:'tot',width:14}]
+      for(const r of bdRows)for(const l of r.lines){
+        const row:any={p:r.project.name,n:l.named?l.label:`Open role${l.headcount>1?' ×'+l.headcount:''}`,r:l.roleName,ra:l.rate,al:l.allocation_pct,h:Math.round(l.hours),tot:Math.round(l.cost)}
+        fyOptions.forEach((f:number)=>{const v=l.byFy.get(f);row[`fy${f}`]=Math.round(v?.cost||0);[1,2,3,4].forEach(qn=>{row[`f${f}q${qn}`]=Math.round(v?.q[qn-1]||0)})})
+        wsR.addRow(row)
+      }
+      const rMoney=[4,...Array.from({length:fyOptions.length*5+1},(_,i)=>7+i)]
+      styleSheet(wsR,{moneyCols:rMoney,pctCols:[5]})
 
       // ── 1. Portfolio Summary (Dashboard tab) ──
       const ws1=wb.addWorksheet('Portfolio Summary')
@@ -7388,11 +7883,11 @@ function BudgetTab({roles,setRoles,people,setPeople,projects,items,projectRoles,
       <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:18}}>
         <span style={{fontSize:20,fontWeight:800,color:'#F4F6F8'}}>$ Budget</span>
         <div style={{display:'flex',gap:4,marginLeft:16}}>
-          {[['dashboard','Dashboard'],['capacity','Capacity'],['teamcost','Team Cost'],['teambudget','Team Budget'],['rf','RF Budget'],['vendor','Vendor'],['roster','Roster'],['rates','Rate Card']].map(([k,label])=>(
+          {[['dashboard','Dashboard'],['projects','Projects'],['capacity','Capacity'],['teamcost','Team Cost'],['teambudget','Team Budget'],['rf','RF Budget'],['vendor','Vendor'],['roster','Roster'],['rates','Rate Card']].map(([k,label])=>(
             <button key={k} onClick={()=>setView(k)} style={{background:view===k?'#C8973A':'#1E3048',color:view===k?'#0D1B2A':'#7A8FA6',border:'1px solid '+(view===k?'#C8973A':'#243447'),borderRadius:6,padding:'6px 14px',fontSize:12,fontWeight:700,cursor:'pointer'}}>{label}</button>
           ))}
         </div>
-        {view==='dashboard'&&<button onClick={exportExcel} disabled={exporting} style={{marginLeft:'auto',background:'#27AE60',border:'none',borderRadius:6,color:'#fff',fontSize:12,fontWeight:700,padding:'7px 16px',cursor:'pointer',opacity:exporting?0.6:1}}>{exporting?'Exporting…':'⬇ Excel — for leadership'}</button>}
+        {(view==='dashboard'||view==='projects')&&<button onClick={exportExcel} disabled={exporting} style={{marginLeft:'auto',background:'#27AE60',border:'none',borderRadius:6,color:'#fff',fontSize:12,fontWeight:700,padding:'7px 16px',cursor:'pointer',opacity:exporting?0.6:1}}>{exporting?'Exporting…':'⬇ Excel — for leadership'}</button>}
       </div>
 
       {view==='rates'&&(
@@ -8296,55 +8791,8 @@ function BudgetTab({roles,setRoles,people,setPeople,projects,items,projectRoles,
         )
       })()}
 
-      {view==='dashboard'&&(
-        <div>
-          <div style={{display:'flex',gap:14,marginBottom:20}}>
-            <div style={{background:'#12202F',border:'1px solid #243447',borderRadius:10,padding:'16px 22px'}}>
-              <div style={{fontSize:26,fontWeight:800,color:'#5DADE2'}}>{fmtUSD(portfolioForecast)}</div>
-              <div style={{fontSize:11,color:'#7A8FA6'}}>Portfolio Forecast</div>
-            </div>
-            <div style={{background:'#12202F',border:'1px solid #243447',borderRadius:10,padding:'16px 22px'}}>
-              <div style={{fontSize:26,fontWeight:800,color:portfolioActual>portfolioForecast?'#E74C3C':'#27AE60'}}>{fmtUSD(portfolioActual)}</div>
-              <div style={{fontSize:11,color:'#7A8FA6'}}>Actual to Date</div>
-            </div>
-            <div style={{background:'#12202F',border:'1px solid #243447',borderRadius:10,padding:'16px 22px'}}>
-              <div style={{fontSize:26,fontWeight:800,color:(portfolioActual-portfolioForecast)>0?'#E74C3C':'#7A8FA6'}}>{(portfolioActual-portfolioForecast)>=0?'+':''}{fmtUSD(portfolioActual-portfolioForecast)}</div>
-              <div style={{fontSize:11,color:'#7A8FA6'}}>Delta</div>
-            </div>
-          </div>
-          {rollup.length===0&&<div style={{fontSize:12,color:'#7A8FA6',fontStyle:'italic'}}>No active initiatives with dates set.</div>}
-          {rollup.map(({project,fc,ac,elapsedPct,spentPct}:any)=>{
-            const flag=elapsedPct!=null&&spentPct!=null&&spentPct-elapsedPct>15
-            return(
-              <div key={project.id} style={{background:'#12202F',border:'1px solid '+(flag?'rgba(231,76,60,0.5)':'#243447'),borderRadius:10,padding:'12px 16px',marginBottom:10}}>
-                <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:6}}>
-                  <span style={{width:9,height:9,borderRadius:2,background:project.color||'#3A4A5E'}}/>
-                  <span style={{fontSize:14,fontWeight:700,color:'#F4F6F8'}}>{project.name}</span>
-                  {flag&&<span style={{fontSize:9,fontWeight:700,color:'#E74C3C',border:'1px solid #E74C3C',borderRadius:8,padding:'1px 7px'}}>BURNING FAST</span>}
-                  {fc.unset&&<span style={{fontSize:10,color:'#7A8FA6',fontStyle:'italic'}}>— set initiative dates to forecast</span>}
-                </div>
-                {!fc.unset&&(
-                  <>
-                  <div style={{display:'flex',gap:20,fontSize:12,marginBottom:8}}>
-                    <span style={{color:'#7A8FA6'}}>Forecast: <b style={{color:'#5DADE2'}}>{fmtUSD(fc.total)}</b></span>
-                    <span style={{color:'#7A8FA6'}}>Actual: <b style={{color:ac.total>fc.total?'#E74C3C':'#27AE60'}}>{fmtUSD(ac.total)}</b></span>
-                    <span style={{color:'#7A8FA6'}}>Delta: <b style={{color:(ac.total-fc.total)>0?'#E74C3C':'#7A8FA6'}}>{(ac.total-fc.total)>=0?'+':''}{fmtUSD(ac.total-fc.total)}</b></span>
-                  </div>
-                  <div style={{display:'flex',gap:6,fontSize:10,color:'#7A8FA6'}}>
-                    <div style={{flex:1,background:'#0D1B2A',borderRadius:4,height:6,overflow:'hidden',position:'relative' as const}}>
-                      <div style={{width:`${Math.min(100,spentPct||0)}%`,height:'100%',background:flag?'#E74C3C':'#5DADE2'}}/>
-                    </div>
-                    <span>{spentPct==null?'—':spentPct+'% spent'}</span>
-                    <span>·</span>
-                    <span>{elapsedPct==null?'—':elapsedPct+'% elapsed'}</span>
-                  </div>
-                  </>
-                )}
-              </div>
-            )
-          })}
-        </div>
-      )}
+      {view==='dashboard'&&<BudgetDashboardView portfolio={portfolio} fy={budgetFy} setFy={setBudgetFy} fyOptions={fyOptions} people={people} roles={roles} projects={projects} projectRoles={projectRoles} items={items} openProject={openBudgetProject}/>}
+      {view==='projects'&&<BudgetProjectsView portfolio={portfolio} fy={budgetFy} setFy={setBudgetFy} fyOptions={fyOptions} expanded={projExpanded} setExpanded={setProjExpanded} onOpenProject={onOpenProject} focus={projFocus}/>}
     </div>
   )
 }
@@ -9264,7 +9712,7 @@ useEffect(()=>{
           strategyItems={strategyItems} setStrategyItems={setStrategyItems}/>
         {activeTab==='stakeholder'&&<Stakeholder items={sItems} projects={sProjects} milestones={sMilestones}/>}
         {activeTab==='done'&&<DoneTab items={dItems} setItems={setDItems} projects={dProjects} setProjects={setDProjects} epics={epics.filter(inSpace)} setEpics={setEpics} ccrs={ccrs} ccrItems={ccrItems} space={space}/>}
-        {activeTab==='budget'&&<BudgetTab roles={roles} setRoles={setRoles} people={people} setPeople={setPeople} projects={sProjects} items={sItems} projectRoles={projectRoles} itemAssignments={itemAssignments} qBudgets={qBudgets} setQBudgets={setQBudgets}/>}
+        {activeTab==='budget'&&<BudgetTab roles={roles} setRoles={setRoles} people={people} setPeople={setPeople} projects={sProjects} items={sItems} projectRoles={projectRoles} itemAssignments={itemAssignments} qBudgets={qBudgets} setQBudgets={setQBudgets} onOpenProject={(p:any)=>{setSelectedProject(p);setActiveTab('projects')}}/>}
         {activeTab==='sprints'&&<SprintsTab releases={releases} items={sItems} setItems={setSItems} epics={lEpics.filter(inSpace)} setEpics={setLEpics} projects={sProjects} projectRoles={projectRoles} people={people} setPeople={setPeople} roles={roles} sprints={sprints} setSprints={setSprints} itemAssignments={itemAssignments} setItemAssignments={setItemAssignments}/>}
       </div>
     </div>
