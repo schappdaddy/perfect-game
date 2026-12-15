@@ -14,7 +14,7 @@ import { BACKLOG_COLS, useBacklogColumns, inColumnOrder } from './BacklogColumns
 import { TagEditor, TagChips, useTags } from './Tags'
 import { IntakeBubble, useIntakeStages } from './Intake'
 import { parseSearch, matchSearch, SEARCH_FIELDS } from './PowerSearch'
-import { WORK_TYPE_KEYS, WT_LABEL, WT_COLOR, WorkTag, isWorkType, workTypeOfProject, capacityShare, REQUEST_TYPES, isBug, SEVERITIES, sevOf, BugTag, CLOSED_STATUSES, isClosed, isDroppedStatus, INITIATIVE_STATUSES, EPIC_STATUSES, STORY_STATUSES, STATUS_COLOR } from './WorkTypes'
+import { WORK_TYPE_KEYS, WT_LABEL, WT_COLOR, WorkTag, isWorkType, workTypeOfProject, capacityShare, REQUEST_TYPES, isBug, SEVERITIES, sevOf, BugTag, CLOSED_STATUSES, isClosed, isDroppedStatus, INITIATIVE_STATUSES, EPIC_STATUSES, STORY_STATUSES, STATUS_COLOR, countsAsDone } from './WorkTypes'
 import { QuarterPlanner, ReleaseCalendar, ReleaseSelect, QuarterSelect, ReleasesManager, releaseOptions, releaseOf, releaseText, fmtMonthKey, LOCK_CLR, releaseEndFields, scopeLockOf, isReleaseReady } from './Releases'
 import { EpicRow, EpicPanel, epicProject, epicWorkType, convertStoryToEpic, convertEpicToStory, setEpicRelease } from './BacklogEpics'
 import { FullPlanButton } from './FullPlanExport'
@@ -6733,7 +6733,8 @@ function SprintsTab({items,setItems,epics=[],setEpics,projects,projectRoles,peop
       const rank:any={toPlan:0,inSprint:1,ready:2,done:3}
       const[y,m]=k.split('-').map(Number)
       out.push({k,name:`${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m-1]} ${y} release`,date,lock,total:rows.length,...by,
-        pct:Math.round(by.done.length/rows.length*100),stateOf,
+        // Ready to Release counts as complete: the % is how close the release is to its scope lock
+        pct:Math.round((by.done.length+by.ready.length)/rows.length*100),stateOf,
         sprintName:(it:any)=>{const sp=sprintById(it.sprint_id);return sp?sprintLabel(sp,sprintNo(sp)):'a sprint'},
         rows:[...rows].sort((a:any,b:any)=>rank[stateOf(a)]-rank[stateOf(b)]||String(a.name).localeCompare(String(b.name)))})
       if(!byRel&&out.length>=3)break
@@ -7051,11 +7052,12 @@ function SprintsTab({items,setItems,epics=[],setEpics,projects,projectRoles,peop
                           // Completion: all of the epic's stories and bugs (any release), cancelled ones left out
                           const all=items.filter((x:any)=>x.epic_id===eid&&!CANCEL.includes(x.status))
                           const doneN=all.filter((x:any)=>ITEM_TERMINAL.includes(x.status)).length,readyN=all.filter((x:any)=>RELEASE_READY.includes(x.status)).length
-                          const pct=all.length?Math.round(doneN/all.length*100):(ITEM_TERMINAL.includes(ep.status)?100:0)
+                          // Ready to Release counts as complete in the % and the count
+                          const pct=all.length?Math.round((doneN+readyN)/all.length*100):(countsAsDone(ep.status)?100:0)
                           const inRel=rows.includes(ep)
                           return(
                             <div key={'ep'+eid} style={{marginBottom:5,background:'rgba(176,124,224,0.05)',border:'1px solid rgba(176,124,224,0.22)',borderRadius:5,padding:'3px 5px'}}>
-                              <div title={`${ep.name}\n${ep.status||'Backlog'} · ${doneN} of ${all.length} stories done${readyN?`, ${readyN} ready to release`:''}${inRel?'':'\nThe epic itself is in another release; its stories below are in this one'}`}
+                              <div title={`${ep.name}\n${ep.status||'Backlog'} · ${doneN+readyN} of ${all.length} stories complete (${doneN} done${readyN?`, ${readyN} ready to release`:''})${inRel?'':'\nThe epic itself is in another release; its stories below are in this one'}`}
                                 style={{display:'flex',alignItems:'center',gap:5,fontSize:10}}>
                                 <span style={{flexShrink:0}}>{keyChip(ep)}</span>{epicTag(ep)}
                                 <span style={{color:'#F4F6F8',fontWeight:700,flex:1,minWidth:0,overflow:'hidden',whiteSpace:'nowrap' as const,textOverflow:'ellipsis'}}>{ep.name}</span>
@@ -7067,7 +7069,7 @@ function SprintsTab({items,setItems,epics=[],setEpics,projects,projectRoles,peop
                                   {all.length>0&&<div style={{width:`${readyN/all.length*100}%`,background:'#27AE60'}}/>}
                                 </div>
                                 <span style={{fontSize:8.5,color:pct===100?'#27AE60':'#C8D4E0',fontWeight:700,flexShrink:0}}>{pct}%</span>
-                                <span style={{fontSize:8.5,color:'#7A8FA6',flexShrink:0}}>{doneN}/{all.length} done</span>
+                                <span style={{fontSize:8.5,color:'#7A8FA6',flexShrink:0}}>{doneN+readyN}/{all.length} done</span>
                               </div>
                               {kids.map((k:any)=>line(k,true))}
                             </div>)
