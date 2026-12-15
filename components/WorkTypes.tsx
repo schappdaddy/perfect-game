@@ -31,6 +31,9 @@ export const REQUEST_TYPES=['Enhancement','Tech Debt','Bug']
 export const CLOSED_STATUSES=['Done','Killed','Will Not Implement',"Won't Do",'Closed','Cancelled','Canceled','Resolved','Complete','Completed']
 export const isClosedStatus=(s:any)=>CLOSED_STATUSES.includes(s)||/^(done|killed|closed|complete(d)?|cancell?ed|resolved|will not implement|won'?t do)$/i.test(String(s||'').trim())
 export const isClosed=(x:any)=>isClosedStatus(x?.status)
+// Progress bars and % complete: Ready to Release (and Hypercare) count as done, since the work is
+// finished and only waiting to deploy. Used to judge how close a release is to its scope lock.
+export const countsAsDone=(s:any)=>isClosedStatus(s)||s==='Ready to Release'||s==='Hypercare'
 // Closed without being done (killed, won't do, cancelled), as against finished
 export const isDroppedStatus=(s:any)=>/^(killed|will not implement|won'?t do|cancell?ed)$/i.test(String(s||'').trim())
 // Statuses, matching Jira. Initiatives and epics share one workflow; stories and bugs another.

@@ -5,7 +5,7 @@ import { useState, useEffect, useRef, Fragment } from 'react'
 import { supabase } from '../lib/supabase'
 import { DependencyLayer, DepHandle, createDependency, deleteDependency, depKey } from './DependencyLayer'
 import { StrategyReport } from './StrategyReport'
-import { WT_LABEL, WT_COLOR, WORK_TYPE_KEYS, workTypeOfProject, capacityShare, CLOSED_STATUSES, isBug, isClosed } from './WorkTypes'
+import { WT_LABEL, WT_COLOR, WORK_TYPE_KEYS, workTypeOfProject, capacityShare, CLOSED_STATUSES, isBug, isClosed, countsAsDone } from './WorkTypes'
 import { exportStrategiesPptx } from './StrategyPptx'
 import { useKeyDates, KeyDateLines, KeyDateFlags, KeyDateForm, fmtKeyDate } from './KeyDates'
 import { useIntakeStages } from './Intake'
@@ -1435,7 +1435,7 @@ function ProjectPanel({keyDates=[],kdLinks=[],onLinkKd,onUnlinkKd,onOpenKd,p,sta
 
 function EpicSidePanel({epic,project,items,base,updEpic,onClose,onOpenProject}:any){
   const its=(items as any[]).filter(i=>i.epic_id===epic.id&&(!project||i.parent_project===project.name))
-  const done=its.filter(i=>ITEM_TERMINAL.includes(i.status)).length
+  const done=its.filter(i=>countsAsDone(i.status)).length // done or ready to release
   return(
     <div>
       <div style={{...SECTION,flexDirection:'row',alignItems:'center',background:'#162436',borderTop:`3px solid ${EPIC}`}}>

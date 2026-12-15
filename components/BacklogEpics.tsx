@@ -2,7 +2,7 @@
 import { TEAM_NAMES } from './Teams'
 import { BACKLOG_COLS, inColumnOrder } from './BacklogColumns'
 import { TagEditor } from './Tags'
-import { CLOSED_STATUSES, STATUS_COLOR, EPIC_STATUSES, toEpicStatus, toStoryStatus } from './WorkTypes'
+import { CLOSED_STATUSES, STATUS_COLOR, EPIC_STATUSES, toEpicStatus, toStoryStatus, countsAsDone } from './WorkTypes'
 import { useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { ReleaseSelect, QuarterSelect, releaseText, fmtMonthKey, releaseOptions, releaseEndFields } from './Releases'
@@ -92,7 +92,7 @@ export function EpicRow({colOrder=BACKLOG_COLS.map(c=>c[0]),tagProps={},epic,pro
   const blank=(list:string[])=>[{value:'',label:'—'},...list.map(o=>({value:o,label:o}))]
   const pr=epicProject(epic,projects)
   const its=epicStories(epic,items,projects)
-  const done=its.filter((i:any)=>ITEM_TERMINAL.includes(i.status)).length
+  const done=its.filter((i:any)=>countsAsDone(i.status)).length // done or ready to release
   const pct=its.length?Math.round(done/its.length*100):0
   const wt=epicWorkType(epic,projects)
   const dim={...TD,fontSize:11,color:'#3A4A5E'}
@@ -110,7 +110,7 @@ export function EpicRow({colOrder=BACKLOG_COLS.map(c=>c[0]),tagProps={},epic,pro
           {setEpics&&<IntakeBubble kind="epic" x={epic} size={12} apply={(f:any)=>setEpics((p:any[])=>p.map(r=>r.id===epic.id?{...r,...f}:r))}/>}{setEpics&&<ReadinessPips kind="epic" x={epic} apply={(f:any)=>setEpics((p:any[])=>p.map(r=>r.id===epic.id?{...r,...f}:r))} size={12}/>}{setEpics&&<><JiraChip kind="epic" x={epic} apply={(f:any)=>setEpics((p:any[])=>p.map(r=>r.id===epic.id?{...r,...f}:r))} size={10}/><JiraChip link="jpd" kind="epic" x={epic} apply={(f:any)=>setEpics((p:any[])=>p.map(r=>r.id===epic.id?{...r,...f}:r))} size={10}/></>}</div>
         <div style={{display:'flex',alignItems:'center',gap:6,marginTop:4}}>
           <div style={{width:90,height:4,borderRadius:2,background:'#243447',overflow:'hidden'}}><div style={{width:pct+'%',height:'100%',background:pct===100?'#27AE60':EPIC}}/></div>
-          <span style={{fontSize:10,color:'#7A8FA6'}}>{done}/{its.length} stories done</span>
+          <span title="Done or Ready to Release" style={{fontSize:10,color:'#7A8FA6'}}>{done}/{its.length} stories done</span>
         </div>
       </td>,
         parent_project:<td style={{...TD,fontSize:11,color:pr?'#F4F6F8':'#7A8FA6',minWidth:110}}>

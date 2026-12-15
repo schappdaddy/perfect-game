@@ -1,5 +1,5 @@
 'use client'
-import { CLOSED_STATUSES } from './WorkTypes'
+import { CLOSED_STATUSES, countsAsDone } from './WorkTypes'
 import { useState } from 'react'
 import { supabase } from '../lib/supabase'
 
@@ -54,7 +54,7 @@ export function EpicsSection({project,items,setItems,epics,setEpics}:any){
       {projectEpics.length===0&&<div style={{fontSize:11,color:'#7A8FA6',fontStyle:'italic',marginBottom:8}}>No epics yet. Add one to group related items.</div>}
       {projectEpics.map(epic=>{
         const its=projectItems.filter(i=>i.epic_id===epic.id)
-        const done=its.filter(i=>ITEM_TERMINAL.includes(i.status)).length
+        const done=its.filter(i=>countsAsDone(i.status)).length // done or ready to release
         const pct=its.length?Math.round(done/its.length*100):0
         const exp=!!open[epic.id]
         return(
@@ -67,7 +67,7 @@ export function EpicsSection({project,items,setItems,epics,setEpics}:any){
               ):(
                 <span onClick={()=>setOpen((o:any)=>({...o,[epic.id]:!exp}))} style={{flex:1,fontSize:11,fontWeight:700,color:'#F4F6F8',cursor:'pointer',overflow:'hidden',whiteSpace:'nowrap',textOverflow:'ellipsis'}}>{epic.name}</span>
               )}
-              <span style={{fontSize:10,color:'#7A8FA6',flexShrink:0}}>{done}/{its.length}</span>
+              <span title={`${done} of ${its.length} done or ready to release`} style={{fontSize:10,color:'#7A8FA6',flexShrink:0}}>{done}/{its.length}</span>
               <button onClick={()=>{setEditId(epic.id);setEditName(epic.name)}} title="Rename" style={{background:'none',border:'none',color:'#7A8FA6',fontSize:11,cursor:'pointer',padding:0}}>✎</button>
               <button onClick={()=>deleteEpic(epic)} title="Delete epic" style={{background:'none',border:'none',color:'#3A4A5E',fontSize:11,cursor:'pointer',padding:0}}>✕</button>
             </div>
