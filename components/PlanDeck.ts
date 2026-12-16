@@ -62,6 +62,12 @@ export function planModel(inp:PlanInput){
   // Closed work stays in the plan with its status, as on the board
   const planned:Entry[]=[...epics.filter((e:any)=>kept(e)&&qkOf('epic',e)&&shown('epic',e)).map((e:any)=>ent('epic',e)),
     ...items.filter((i:any)=>kept(i)&&qkOf('item',i)&&!withItsEpic(i)&&shown('item',i)).map((i:any)=>ent('item',i))].sort(rank)
+  // A story or bug with no release of its own ships with its epic
+  const effRel=(i:any)=>i.release_month||(i.epic_id?epicById(i.epic_id)?.release_month:null)||null
+  // A story or bug's release as the app's Releases view has it: its own, else its epic's. One
+  // whose epic is on the board is shown inside that epic, not on its own
+  const plannedEpicIds=new Set(planned.filter(en=>en.kind==='epic').map(en=>en.x.id))
+  const relOf=(en:Entry)=>en.kind==='item'?effRel(en.x):en.x.release_month||null
   const inits:Entry[]=projects.filter((p:any)=>!p.sustain_quarter&&kept(p)&&(ALL||!p.team||p.team===team)&&wtOk('project',p)).map((p:any)=>ent('project',p))
   const storiesOf=(e:any)=>items.filter((i:any)=>i.epic_id===e.id)
   const ptsOf=(en:Entry):number=>en.kind!=='project'&&!open(en.x)?0:en.kind==='item'?(EFFORT_POINTS[en.x.effort]||0)
@@ -83,7 +89,7 @@ export function planModel(inp:PlanInput){
   const relMonths:string[]=[];for(let n=0;n<15;n++){const[y,m]=quarters[0].months[0].split('-').map(Number);const a=y*12+m-1+n;relMonths.push(`${Math.floor(a/12)}-${pad(a%12+1)}`)}
   const shownQks=new Set(quarters.map(q=>q.qk))
   const inView=(en:Entry)=>shownQks.has(en.qk as string)||relMonths.includes(en.x.release_month)
-  const relCols=relMonths.filter(k=>!(inp.hideNoRel&&isBlocked(k)&&![...planned,...inits].some(en=>en.x.release_month===k)))
+  const relCols=relMonths.filter(k=>!(inp.hideNoRel&&isBlocked(k)&&![...planned,...inits].some(en=>(en.kind==='project'?en.x.release_month:relOf(en))===k)))
   const shownTeams:string[]=ALL?teams:[team]
 
   const buildQuarterCols=():PlanColumn[]=>quarters.map(qi=>{
@@ -104,12 +110,11 @@ export function planModel(inp:PlanInput){
     const months=[...new Set([...sts.map(monthOf),e.release_month].filter(Boolean))].sort() as string[]
     return{months,here:(k:string)=>sts.filter((i:any)=>monthOf(i)===k)}
   }
-  const inRelease=(en:Entry,k:string)=>en.kind==='epic'?epicMonths(en.x).months.includes(k):en.x.release_month===k
+  const inRelease=(en:Entry,k:string)=>en.kind==='epic'?epicMonths(en.x).months.includes(k):relOf(en)===k&&!(en.x.epic_id&&plannedEpicIds.has(en.x.epic_id))
   // A release's progress, as the Planning › Releases header shows it: its stories and bugs
   // (no release of their own: their epic's), plus epics with no stories and go-lives with
   // nothing under them by their own status. Done and Ready to Release count as done.
   const KILLED_ST=['Killed','Will Not Implement',"Won't Do"],NOT_STARTED=['Backlog','Ready','To Do','New']
-  const effRel=(i:any)=>i.release_month||(i.epic_id?epicById(i.epic_id)?.release_month:null)||null
   const progressOf=(list:any[],k:string|null):PlanProgress|null=>{
     if(!list.length)return null
     const st=(x:any)=>x.status==='Hypercare'?'Done':x.status
@@ -188,7 +193,7 @@ export function planModel(inp:PlanInput){
   // Release slides show everything: per quarter, what's not in a release yet, then each
   // month, two to a slide (a busy month gets slides of its own)
   const releaseSlides=quarters.flatMap(qi=>{
-    const noRel=planned.filter(en=>!en.x.release_month&&en.qk===qi.qk)
+    const noRel=planned.filter(en=>!relOf(en)&&en.qk===qi.qk)
     const cols:PlanColumn[]=[...(noRel.length?[{title:'Not in a release yet',sub:`Planned in ${qi.label}`,meta:[`${noRel.length} · ${pts(noRel)} pts`],milestones:[],
         cards:containers(noRel,[],(e:any)=>storiesOf(e).filter((i:any)=>live(i)&&shown('item',i)&&!effRel(i)&&(qkOf('item',i)||qkOf('epic',e))===qi.qk),null,{quarter:true})}]:[]),
       ...qi.months.filter(k=>relCols.includes(k)).map(monthCol)]
