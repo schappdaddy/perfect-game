@@ -7447,7 +7447,7 @@ function FyPicker({fy,setFy,fyOptions}:any){
 }
 
 // ── Projects: every initiative with its dates, people, cost and fiscal-year split ──
-function BudgetProjectsView({portfolio,fy,setFy,fyOptions,expanded,setExpanded,onOpenProject,focus,filter,setFilter,teamOptions}:any){
+function BudgetProjectsView({portfolio,fy,setFy,fyOptions,expanded,setExpanded,onOpenProject,focus,filter,setFilter,teamOptions,people,roles,projectRoles,setProjects,setProjectRoles}:any){
   const [show,setShow]=useState('open') // open | all | done
   // Arriving from the dashboard: make sure the project is listed, then scroll to it.
   useEffect(()=>{
@@ -7543,7 +7543,7 @@ function BudgetProjectsView({portfolio,fy,setFy,fyOptions,expanded,setExpanded,o
                   <td style={{...TD,...num,color:r.actual?(r.actual>r.total?'#E74C3C':'#27AE60'):'#3A4A5E'}}>{r.actual?fmtUSD(r.actual):'—'}{r.spentPct!=null&&r.actual>0&&<div style={{fontSize:10,color:'#7A8FA6'}}>{r.spentPct}% of plan</div>}</td>
                 </tr>,
                 open&&<tr key={p.id+'-x'}><td colSpan={7+fys.length} style={{padding:'0 12px 14px 34px',background:'#12202F',borderBottom:'1px solid #243447'}}>
-                  <ProjectBudgetDetail r={r} fy={fy} fys={fys} onOpenProject={onOpenProject}/>
+                  <ProjectBudgetDetail r={r} fy={fy} fys={fys} onOpenProject={onOpenProject} people={people} roles={roles} projectRoles={projectRoles} setProjects={setProjects} setProjectRoles={setProjectRoles}/>
                 </td></tr>,
               ]
             })}
@@ -7560,8 +7560,71 @@ function BudgetProjectsView({portfolio,fy,setFy,fyOptions,expanded,setExpanded,o
     </div>
   )
 }
-function ProjectBudgetDetail({r,fy,fys:allFys,onOpenProject}:any){
+// A number box that saves when you leave it (or press Enter), not on every keystroke.
+function BudgetNumCell({value,onSave,width=48,title,suffix}:any){
+  const [v,setV]=useState(String(value??''))
+  useEffect(()=>{setV(String(value??''))},[value])
+  const commit=()=>{const n=parseFloat(v);if(!isNaN(n)&&n!==value)onSave(n);else setV(String(value??''))}
+  return<span style={{whiteSpace:'nowrap' as const}}><input type="number" value={v} title={title} onChange={e=>setV(e.target.value)} onBlur={commit} onKeyDown={e=>{if(e.key==='Enter')(e.target as HTMLInputElement).blur();if(e.key==='Escape'){setV(String(value??''));(e.target as HTMLInputElement).blur()}}}
+    style={{width,background:'#0D1B2A',border:'1px solid #243447',borderRadius:4,color:'#F4F6F8',padding:'3px 5px',fontSize:11,textAlign:'right' as const}}/>{suffix&&<span style={{color:'#7A8FA6',marginLeft:2}}>{suffix}</span>}</span>
+}
+// Edits a project's budget right where it's listed: dates, budget type, approval, effort and the roster.
+// Same writes as the project's own Budget panel, so both stay in step.
+function useProjectBudgetEdits(p:any,setProjects:any,projectRoles:any[],setProjectRoles:any){
+  async function updProject(fields:any){
+    setProjects((prev:any[])=>prev.map((x:any)=>x.id===p.id?{...x,...fields}:x))
+    const{error}=await supabase.from('projects').update(fields).eq('id',p.id)
+    if(error)alert('Could not save: '+error.message)
+  }
+  async function changeEffort(newEffort:string){
+    const oldDefault=EFFORT_ALLOC[p.effort]??0,newDefault=EFFORT_ALLOC[newEffort]??0
+    const toUpdate=projectRoles.filter((r:any)=>r.project_id===p.id&&r.allocation_pct===oldDefault&&r.allocation_pct!==newDefault)
+    await updProject({effort:newEffort||null})
+    if(toUpdate.length){
+      setProjectRoles((prev:any[])=>prev.map((r:any)=>toUpdate.some((x:any)=>x.id===r.id)?{...r,allocation_pct:newDefault}:r))
+      await supabase.from('project_roles').update({allocation_pct:newDefault}).in('id',toUpdate.map((r:any)=>r.id))
+    }
+  }
+  async function updRow(id:any,fields:any){
+    setProjectRoles((prev:any[])=>prev.map((r:any)=>r.id===id?{...r,...fields}:r))
+    const{error}=await supabase.from('project_roles').update(fields).eq('id',id)
+    if(error)alert('Could not save: '+error.message)
+  }
+  async function removeRow(id:any){
+    setProjectRoles((prev:any[])=>prev.filter((r:any)=>r.id!==id))
+    const{error}=await supabase.from('project_roles').delete().eq('id',id)
+    if(error)alert('Could not remove: '+error.message)
+  }
+  async function addRow(fields:any){
+    const{data,error}=await supabase.from('project_roles').insert({project_id:p.id,...fields}).select().single()
+    if(error){alert('Could not add: '+error.message);return}
+    if(data)setProjectRoles((prev:any[])=>[...prev,data])
+  }
+  return{updProject,changeEffort,updRow,removeRow,addRow}
+}
+function ProjectBudgetDetail({r,fy,fys:allFys,onOpenProject,people=[],roles=[],projectRoles=[],setProjects,setProjectRoles}:any){
   const p=r.project
+  const canEdit=!!(setProjects&&setProjectRoles)
+  const ed=useProjectBudgetEdits(p,setProjects,projectRoles,setProjectRoles)
+  const effortDefault=EFFORT_ALLOC[p.effort]??100
+  const [addWho,setAddWho]=useState('') // 'p:<personId>' | 'r:<roleId>'
+  const [addAlloc,setAddAlloc]=useState(String(effortDefault))
+  const [addHead,setAddHead]=useState('1')
+  useEffect(()=>{setAddAlloc(String(EFFORT_ALLOC[p.effort]??100))},[p.effort])
+  const hiddenByFilter=projectRoles.filter((x:any)=>x.project_id===p.id).length-r.lines.length
+  async function addLine(){
+    if(!addWho)return
+    const alloc=parseFloat(addAlloc)||effortDefault
+    if(addWho.startsWith('p:')){
+      const person=people.find((x:any)=>x.id===addWho.slice(2))
+      await ed.addRow({role_id:person?.role_id||null,person_id:person?.id,headcount:1,allocation_pct:alloc})
+    }else await ed.addRow({role_id:addWho.slice(2),person_id:null,headcount:parseFloat(addHead)||1,allocation_pct:alloc})
+    setAddWho('');setAddHead('1');setAddAlloc(String(effortDefault))
+  }
+  const ctl={background:'#0D1B2A',border:'1px solid #243447',borderRadius:5,color:'#F4F6F8',fontSize:11,padding:'4px 6px'}
+  const bStatus=r.status,bType=p.budget_type||'build'
+  const actBtn=(label:string,fields:any,bg:string,fg='#fff')=><button onClick={()=>ed.updProject(fields)} style={{background:bg,border:bg==='none'?'1px solid #243447':'none',borderRadius:5,color:fg,fontSize:11,fontWeight:700,padding:'4px 10px',cursor:'pointer'}}>{label}</button>
+  const teamsForAdd=[...new Set(people.filter((x:any)=>x.active!==false).map((x:any)=>x.team||'No team'))].sort() as string[]
   const fys=allFys.filter((f:number)=>f===fy||(r.byFy.get(f)?.cost||0)>0)
   const fyv=r.byFy.get(fy)
   const TH={padding:'6px 8px',fontSize:10,fontWeight:700,color:'#7A8FA6',textAlign:'left' as const,borderBottom:'1px solid #243447',whiteSpace:'nowrap' as const}
@@ -7575,15 +7638,40 @@ function ProjectBudgetDetail({r,fy,fys:allFys,onOpenProject}:any){
         {p.description&&<span style={{color:'#B8C4D0',maxWidth:520}}>{p.description.length>180?p.description.slice(0,180)+'…':p.description}</span>}
         <span>FY{fy}: <b style={{color:'#F4F6F8'}}>{fmtUSD(fyv?.cost||0)}</b>{fyv?` (CapEx ${fmtK(fyv.capex)} · OpEx ${fmtK(fyv.opex)})`:''}</span>
         {fyv&&<span>{fyv.q.map((c:number,i:number)=><span key={i} style={{marginRight:8}}>Q{i+1} <b style={{color:c?'#F4F6F8':'#3A4A5E'}}>{c?fmtK(c):'—'}</b></span>)}</span>}
-        {onOpenProject&&<button onClick={()=>onOpenProject(p)} style={{marginLeft:'auto',background:'none',border:'1px solid #243447',borderRadius:5,color:'#5DADE2',fontSize:11,padding:'3px 10px',cursor:'pointer'}}>Open project ↗</button>}
+        {onOpenProject&&<button onClick={()=>onOpenProject(p)} title="Leaves the Budget tab for the project's full page" style={{marginLeft:'auto',background:'none',border:'1px solid #243447',borderRadius:5,color:'#7A8FA6',fontSize:11,padding:'3px 10px',cursor:'pointer'}}>Full project page ↗</button>}
       </div>
-      {r.lines.length===0?<div style={{fontSize:11,color:'#E8B95A',fontStyle:'italic'}}>No one is on this project's roster. Add people or roles on the project's Budget panel to cost it.</div>:
+      {canEdit&&(
+        <div style={{display:'flex',gap:14,flexWrap:'wrap' as const,alignItems:'center',fontSize:11,color:'#7A8FA6',background:'#0D1B2A',border:'1px solid #243447',borderRadius:8,padding:'8px 12px',marginBottom:10}}>
+          {p.ongoing?<span>Ongoing · costed from its dated items</span>:<>
+            <label style={{display:'flex',alignItems:'center',gap:5}}>Start<input type="date" value={p.start_date||''} onChange={e=>{if(e.target.value&&e.target.value!==p.start_date)ed.updProject({start_date:e.target.value})}} style={ctl}/></label>
+            <label style={{display:'flex',alignItems:'center',gap:5}}>End<input type="date" value={p.end_date||''} onChange={e=>{if(e.target.value&&e.target.value!==p.end_date)ed.updProject({end_date:e.target.value})}} style={ctl}/></label>
+          </>}
+          <div style={{display:'flex',gap:3}} title="Support projects are all OpEx; Build projects split by role">
+            {[['build','Build'],['support','Support']].map(([k,label])=>(
+              <button key={k} onClick={()=>bType!==k&&ed.updProject({budget_type:k})} style={{background:bType===k?'#1E3048':'transparent',color:bType===k?'#F4F6F8':'#7A8FA6',border:'1px solid '+(bType===k?'#3A4A5E':'#243447'),borderRadius:5,padding:'3px 9px',fontSize:11,fontWeight:700,cursor:'pointer'}}>{label}</button>
+            ))}
+          </div>
+          <label style={{display:'flex',alignItems:'center',gap:5}} title="Sets the default allocation for new rows; rows still at the old default move with it">Effort
+            <select value={p.effort||''} onChange={e=>ed.changeEffort(e.target.value)} style={ctl}>
+              <option value="">Not set</option>{EFFORTS.map(x=><option key={x} value={x}>{x} ({EFFORT_ALLOC[x]}%)</option>)}
+            </select>
+          </label>
+          <span style={{display:'flex',gap:6,alignItems:'center',marginLeft:'auto'}}>
+            <span style={{fontSize:10,fontWeight:800,color:BUDGET_STATUS_COLOR[bStatus],border:'1px solid '+BUDGET_STATUS_COLOR[bStatus],borderRadius:8,padding:'1px 8px'}}>{bStatus.toUpperCase()}</span>
+            {bStatus==='draft'&&actBtn('Submit for approval',{budget_status:'requested'},'#5DADE2','#0D1B2A')}
+            {bStatus==='requested'&&<>{actBtn('Approve',{budget_status:'approved'},'#27AE60')}{actBtn('Reject',{budget_status:'rejected'},'#E74C3C')}</>}
+            {bStatus==='rejected'&&actBtn('Revise',{budget_status:'draft'},'none','#7A8FA6')}
+            {bStatus==='approved'&&actBtn('Withdraw',{budget_status:'draft'},'none','#7A8FA6')}
+          </span>
+        </div>
+      )}
+      {r.lines.length===0?<div style={{fontSize:11,color:'#E8B95A',fontStyle:'italic',marginBottom:6}}>No one is on this project's roster{hiddenByFilter>0?' that matches the filters':''}.{canEdit?' Add a person or an open role below to cost it.':''}</div>:
       <table style={{borderCollapse:'collapse' as const,width:'100%'}}>
         <thead><tr>
           <th style={TH}>Person</th><th style={TH}>Role</th><th style={{...TH,...num}}>Rate</th><th style={{...TH,...num}}>Allocation</th><th style={{...TH,...num}}>Hours</th>
           {fys.map((f:number)=><th key={f} style={{...TH,...num,color:f===fy?'#5DADE2':'#7A8FA6'}}>FY{f}</th>)}
           {[1,2,3,4].map(qn=><th key={qn} style={{...TH,...num}}>FY{fy} Q{qn}</th>)}
-          <th style={{...TH,...num}}>Total</th><th style={{...TH,...num}}>Actual</th>
+          <th style={{...TH,...num}}>Total</th><th style={{...TH,...num}}>Actual</th>{canEdit&&<th style={TH}/>}
         </tr></thead>
         <tbody>
           {r.lines.map((l:any)=>{
@@ -7591,26 +7679,47 @@ function ProjectBudgetDetail({r,fy,fys:allFys,onOpenProject}:any){
             const lf=l.byFy.get(fy)
             return(
               <tr key={l.row.id}>
-                <td style={{...TD,color:l.named?'#F4F6F8':'#E8B95A',fontWeight:l.named?600:400,fontStyle:l.named?'normal':'italic'}}>{l.named?l.label:`Open role${l.headcount>1?` ×${l.headcount}`:''}`}{l.person?.vendor?<span style={{color:'#7A8FA6',fontWeight:400}}> · {l.person.vendor}</span>:null}</td>
-                <td style={TD}>{l.roleName}{l.person?.type?<span style={{color:'#7A8FA6'}}> · {l.person.type==='fte'?'FTE':'Contractor'}</span>:null}</td>
+                <td style={{...TD,color:l.named?'#F4F6F8':'#E8B95A',fontWeight:l.named?600:400,fontStyle:l.named?'normal':'italic'}}>
+                  {l.named?l.label:(canEdit?<span style={{display:'inline-flex',alignItems:'center',gap:6}}>Open role
+                    <select value="" title="Name the person filling this role" onChange={e=>{const per=people.find((x:any)=>x.id===e.target.value);if(per)ed.updRow(l.row.id,{person_id:per.id,role_id:per.role_id||l.row.role_id,headcount:1})}} style={{...ctl,fontSize:10,padding:'2px 4px',color:'#7A8FA6',fontStyle:'normal'}}>
+                      <option value="">Fill with…</option>
+                      {teamsForAdd.map(tm=><optgroup key={tm} label={tm}>{people.filter((x:any)=>x.active!==false&&(x.team||'No team')===tm).map((x:any)=><option key={x.id} value={x.id}>{x.name}{x.role_id===l.row.role_id?' ✓':''}</option>)}</optgroup>)}
+                    </select></span>:`Open role${l.headcount>1?` ×${l.headcount}`:''}`)}
+                  {l.person?.vendor?<span style={{color:'#7A8FA6',fontWeight:400}}> · {l.person.vendor}</span>:null}</td>
+                <td style={TD}>{l.roleName}{l.person?.type?<span style={{color:'#7A8FA6'}}> · {l.person.type==='fte'?'FTE':'Contractor'}</span>:null}
+                  {canEdit&&!l.named&&<span style={{marginLeft:6,color:'#7A8FA6'}} title="Headcount">× <BudgetNumCell value={l.headcount||1} width={38} onSave={(n:number)=>ed.updRow(l.row.id,{headcount:Math.max(1,n)})}/></span>}</td>
                 <td style={{...TD,...num}}>${l.rate}/hr</td>
-                <td style={{...TD,...num}}>{l.allocation_pct}%</td>
+                <td style={{...TD,...num}}>{canEdit?<BudgetNumCell value={l.allocation_pct} suffix="%" title="Allocation % of a full-time week" onSave={(n:number)=>ed.updRow(l.row.id,{allocation_pct:Math.max(0,n)})}/>:`${l.allocation_pct}%`}</td>
                 <td style={{...TD,...num}}>{Math.round(l.hours).toLocaleString('en-US')}</td>
                 {fys.map((f:number)=>{const v=l.byFy.get(f)?.cost||0;return<td key={f} style={{...TD,...num,color:v?(f===fy?'#F4F6F8':'#B8C4D0'):'#3A4A5E'}}>{v?fmtUSD(v):'—'}</td>})}
                 {[0,1,2,3].map(i=>{const v=lf?.q[i]||0;return<td key={i} style={{...TD,...num,color:v?'#B8C4D0':'#3A4A5E'}}>{v?fmtK(v):'—'}</td>})}
                 <td style={{...TD,...num,color:'#F4F6F8',fontWeight:700}}>{fmtUSD(l.cost)}</td>
                 <td style={{...TD,...num,color:act?'#27AE60':'#3A4A5E'}}>{act?`${fmtUSD(act.cost)} (${Math.round(act.hours)}h)`:'—'}</td>
+                {canEdit&&<td style={TD}><button onClick={()=>{if(confirm(`Remove ${l.named?l.label:'this open role'} from ${p.name}?`))ed.removeRow(l.row.id)}} title="Remove from this project" style={{background:'none',border:'none',color:'#5C6E80',fontSize:12,cursor:'pointer'}}>✕</button></td>}
               </tr>
             )
           })}
         </tbody>
       </table>}
+      {canEdit&&(
+        <div style={{display:'flex',gap:6,alignItems:'center',marginTop:8,flexWrap:'wrap' as const}}>
+          <select value={addWho} onChange={e=>setAddWho(e.target.value)} style={{...ctl,border:'1px dashed #3A4A5E',minWidth:220,color:addWho?'#F4F6F8':'#7A8FA6'}}>
+            <option value="">+ Add a person or an open role…</option>
+            {teamsForAdd.map(tm=><optgroup key={tm} label={`People · ${tm}`}>{people.filter((x:any)=>x.active!==false&&(x.team||'No team')===tm).map((x:any)=><option key={x.id} value={'p:'+x.id}>{x.name} ({roles.find((rr:any)=>rr.id===x.role_id)?.name||'no role'})</option>)}</optgroup>)}
+            <optgroup label="Open role (nobody named yet)">{roles.map((rr:any)=><option key={rr.id} value={'r:'+rr.id}>{rr.name}</option>)}</optgroup>
+          </select>
+          {addWho.startsWith('r:')&&<label style={{fontSize:11,color:'#7A8FA6'}}>Headcount <input type="number" value={addHead} onChange={e=>setAddHead(e.target.value)} style={{...ctl,width:44}}/></label>}
+          <label style={{fontSize:11,color:'#7A8FA6'}}>Allocation <input type="number" value={addAlloc} onChange={e=>setAddAlloc(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')addLine()}} style={{...ctl,width:52}}/> %</label>
+          <button onClick={addLine} disabled={!addWho} style={{background:'#27AE60',border:'none',borderRadius:5,color:'#fff',fontSize:11,fontWeight:700,padding:'5px 12px',cursor:addWho?'pointer':'default',opacity:addWho?1:0.5}}>Add</button>
+          {hiddenByFilter>0&&<span style={{fontSize:10,color:'#7A8FA6',marginLeft:'auto'}}>{hiddenByFilter} more on this roster hidden by the Team/Contractor filter</span>}
+        </div>
+      )}
       {r.actualRows.some((a:any)=>!r.lines.some((l:any)=>l.person?.name===a.person))&&<div style={{fontSize:10,color:'#E8B95A',marginTop:6}}>Hours were logged by people not on this roster: {[...new Set(r.actualRows.filter((a:any)=>!r.lines.some((l:any)=>l.person?.name===a.person)).map((a:any)=>a.person))].join(', ')}.</div>}
     </div>
   )
 }
 
-function BudgetTab({roles,setRoles,people,setPeople,projects,items,projectRoles,itemAssignments,qBudgets,setQBudgets,onOpenProject}:any){
+function BudgetTab({roles,setRoles,people,setPeople,projects,setProjects,items,projectRoles,setProjectRoles,itemAssignments,qBudgets,setQBudgets,onOpenProject}:any){
   const [view,setView]=useState('dashboard') // dashboard | projects | capacity | rf | vendor | roster | rates
   const [budgetFy,setBudgetFy]=useState<number>(()=>fyOf(localISO(new Date())).fy)
   const [projExpanded,setProjExpanded]=useState<any>({})
@@ -8837,7 +8946,7 @@ function BudgetTab({roles,setRoles,people,setPeople,projects,items,projectRoles,
       })()}
 
       {view==='dashboard'&&<BudgetDashboardView portfolio={viewPortfolio} filter={budgetFilter} setFilter={setBudgetFilter} teamOptions={budgetTeamOptions} fy={budgetFy} setFy={setBudgetFy} fyOptions={fyOptions} people={people} roles={roles} projects={projects} projectRoles={projectRoles} items={items} openProject={openBudgetProject}/>}
-      {view==='projects'&&<BudgetProjectsView portfolio={viewPortfolio} filter={budgetFilter} setFilter={setBudgetFilter} teamOptions={budgetTeamOptions} fy={budgetFy} setFy={setBudgetFy} fyOptions={fyOptions} expanded={projExpanded} setExpanded={setProjExpanded} onOpenProject={onOpenProject} focus={projFocus}/>}
+      {view==='projects'&&<BudgetProjectsView people={people} roles={roles} projectRoles={projectRoles} setProjects={setProjects} setProjectRoles={setProjectRoles} portfolio={viewPortfolio} filter={budgetFilter} setFilter={setBudgetFilter} teamOptions={budgetTeamOptions} fy={budgetFy} setFy={setBudgetFy} fyOptions={fyOptions} expanded={projExpanded} setExpanded={setProjExpanded} onOpenProject={onOpenProject} focus={projFocus}/>}
     </div>
   )
 }
@@ -9757,7 +9866,7 @@ useEffect(()=>{
           strategyItems={strategyItems} setStrategyItems={setStrategyItems}/>
         {activeTab==='stakeholder'&&<Stakeholder items={sItems} projects={sProjects} milestones={sMilestones}/>}
         {activeTab==='done'&&<DoneTab items={dItems} setItems={setDItems} projects={dProjects} setProjects={setDProjects} epics={epics.filter(inSpace)} setEpics={setEpics} ccrs={ccrs} ccrItems={ccrItems} space={space}/>}
-        {activeTab==='budget'&&<BudgetTab roles={roles} setRoles={setRoles} people={people} setPeople={setPeople} projects={sProjects} items={sItems} projectRoles={projectRoles} itemAssignments={itemAssignments} qBudgets={qBudgets} setQBudgets={setQBudgets} onOpenProject={(p:any)=>{setSelectedProject(p);setActiveTab('projects')}}/>}
+        {activeTab==='budget'&&<BudgetTab roles={roles} setRoles={setRoles} people={people} setPeople={setPeople} projects={sProjects} setProjects={setSProjects} items={sItems} projectRoles={projectRoles} setProjectRoles={setProjectRoles} itemAssignments={itemAssignments} qBudgets={qBudgets} setQBudgets={setQBudgets} onOpenProject={(p:any)=>{setSelectedProject(p);setActiveTab('projects')}}/>}
         {activeTab==='sprints'&&<SprintsTab releases={releases} items={sItems} setItems={setSItems} epics={lEpics.filter(inSpace)} setEpics={setLEpics} projects={sProjects} projectRoles={projectRoles} people={people} setPeople={setPeople} roles={roles} sprints={sprints} setSprints={setSprints} itemAssignments={itemAssignments} setItemAssignments={setItemAssignments}/>}
       </div>
     </div>
