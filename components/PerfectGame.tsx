@@ -7136,10 +7136,28 @@ const fmtK=(n:number)=>{
 const fmtShortDate=(iso:string|null|undefined)=>iso?new Date(iso+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'—'
 const BUDGET_STATUS_COLOR:any={approved:'#27AE60',requested:'#5DADE2',draft:'#7A8FA6',rejected:'#E74C3C'}
 const budgetStatusOf=(p:any)=>p?.budget_status||'draft'
-function budgetPortfolio(projects:any[],projectRoles:any[],roles:any[],people:any[],items:any[],itemAssignments:any[]){
+// Dashboard/Projects filters: a delivery team and a worker type. Named people match on their own
+// team and type; an open role has no person yet, so it counts toward its project's team and is
+// left out once a Contractor or FTE filter is on (nobody knows yet which it will be).
+const personTypeOf=(p:any)=>p?.type==='fte'?'fte':'contractor'
+function budgetPersonPasses(p:any,f:any){
+  if(!f)return true
+  if(f.team!=='All'&&(p?.team||'')!==f.team)return false
+  if(f.type!=='all'&&personTypeOf(p)!==f.type)return false
+  return true
+}
+function budgetLinePasses(l:any,project:any,f:any){
+  if(!f)return true
+  if(l.person)return budgetPersonPasses(l.person,f)
+  if(f.type!=='all')return false
+  return f.team==='All'||project.team===f.team
+}
+const budgetFilterOn=(f:any)=>!!f&&(f.team!=='All'||f.type!=='all')
+function budgetPortfolio(projects:any[],projectRoles:any[],roles:any[],people:any[],items:any[],itemAssignments:any[],filter?:any){
   return projects.map((project:any)=>{
     const unset=!project.ongoing&&(!project.start_date||!project.end_date)
-    const lines=projectBudgetLines(project,projectRoles,roles,people,items).map((l:any)=>{
+    const allLines=projectBudgetLines(project,projectRoles,roles,people,items)
+    const lines=allLines.filter((l:any)=>budgetLinePasses(l,project,filter)).map((l:any)=>{
       const byFy=new Map<number,{cost:number,hours:number,q:number[]}>()
       for(const m of l.months){
         const{fy,quarter}=fyKeyOf(m.key)
@@ -7160,7 +7178,9 @@ function budgetPortfolio(projects:any[],projectRoles:any[],roles:any[],people:an
         byFy.set(fy,cur)
       }
     }
-    const ac=projectActual(project,items,itemAssignments,people,roles)
+    const acAll=projectActual(project,items,itemAssignments,people,roles)
+    const acRows=acAll.rows.filter((a:any)=>budgetPersonPasses(people.find((p:any)=>p.id===a.person_id),filter))
+    const ac={rows:acRows,total:acRows.reduce((s:number,a:any)=>s+a.cost,0)}
     const actualByFy=new Map<number,number>()
     for(const row of ac.rows)for(const m of monthlyHoursCost(row.hours,row.rate,row.item_start,row.item_end)){
       const{fy}=fyKeyOf(m.key);actualByFy.set(fy,(actualByFy.get(fy)||0)+m.cost)
@@ -7171,7 +7191,9 @@ function budgetPortfolio(projects:any[],projectRoles:any[],roles:any[],people:an
     const today=localISO(new Date())
     const end=project.ongoing?null:project.end_date
     const elapsedPct=(!project.start_date||!end)?null:Math.min(100,Math.max(0,Math.round(((+new Date(today+'T12:00:00'))-(+new Date(project.start_date+'T12:00:00')))/Math.max(1,(+new Date(end+'T12:00:00'))-(+new Date(project.start_date+'T12:00:00')))*100)))
-    return{project,lines,unset,total,capex,opex:total-capex,byFy,actual:ac.total,actualRows:ac.rows,actualByFy,done,
+    // In scope under the filters: it has matching people, or (team filter only) it belongs to that team.
+    const inScope=!budgetFilterOn(filter)||lines.length>0||ac.total>0||(filter.type==='all'&&project.team===filter.team)
+    return{project,lines,allLineCount:allLines.length,inScope,unset,total,capex,opex:total-capex,byFy,actual:ac.total,actualRows:ac.rows,actualByFy,done,
       status:budgetStatusOf(project),elapsedPct,spentPct:total>0?Math.round(ac.total/total*100):null,
       named:lines.filter((l:any)=>l.named),tbh:lines.filter((l:any)=>!l.named)}
   })
@@ -7179,7 +7201,7 @@ function budgetPortfolio(projects:any[],projectRoles:any[],roles:any[],people:an
 const fyCostOf=(r:any,fy:number)=>r.byFy.get(fy)?.cost||0
 
 // ── Dashboard: the FY at a glance and what needs attention ──
-function BudgetDashboardView({portfolio,fy,setFy,fyOptions,people,roles,projects,projectRoles,items,openProject}:any){
+function BudgetDashboardView({portfolio,fy,setFy,fyOptions,people,roles,projects,projectRoles,items,openProject,filter,setFilter,teamOptions}:any){
   const curFy=fyOf(localISO(new Date())).fy
   const curQ=fyOf(localISO(new Date())).quarter
   const inFy=portfolio.filter((r:any)=>fyCostOf(r,fy)>0)
@@ -7190,7 +7212,7 @@ function BudgetDashboardView({portfolio,fy,setFy,fyOptions,people,roles,projects
   const capexTotal=[...approved,...pending].reduce((s:number,r:any)=>s+(r.byFy.get(fy)?.capex||0),0)
   // What the active roster costs over the FY whether or not it's on a project — the ceiling the plan draws from.
   const fyMonths=[1,2,3,4].flatMap(q=>fiscalQuarterMonthKeys(fy,q))
-  const activePeople=people.filter((p:any)=>p.active!==false)
+  const activePeople=people.filter((p:any)=>p.active!==false&&budgetPersonPasses(p,filter))
   const rosterQ=[1,2,3,4].map(q=>fiscalQuarterMonthKeys(fy,q).reduce((s:number,k:string)=>s+activePeople.reduce((t:number,p:any)=>t+personMonthCost(p,k,roles),0),0))
   const rosterTotal=rosterQ.reduce((a,b)=>a+b,0)
   const namedPlanQ=[0,1,2,3].map(qi=>[...approved,...pending].reduce((s:number,r:any)=>s+r.named.reduce((t:number,l:any)=>t+(l.byFy.get(fy)?.q[qi]||0),0),0))
@@ -7236,9 +7258,9 @@ function BudgetDashboardView({portfolio,fy,setFy,fyOptions,people,roles,projects
     const tbhProjects=inFy.filter((r:any)=>r.tbh.some((l:any)=>(l.byFy.get(fy)?.cost||0)>0))
     insights.push({sev:'info',key:'tbh',text:<><b>{fmtK(tbhPlan)}</b> of FY{fy} is for roles with nobody named yet, on {tbhProjects.length} project{tbhProjects.length!==1?'s':''}: {tbhProjects.slice(0,5).map((r:any,i:number)=><span key={r.project.id}>{i?', ':''}<ProjLink r={r} openProject={openProject}/></span>)}{tbhProjects.length>5?` and ${tbhProjects.length-5} more`:''}.</>})
   }
-  const noDates=portfolio.filter((r:any)=>!r.done&&r.unset)
-  if(noDates.length)insights.push({sev:'warning',key:'nodates',text:<><b>{noDates.length} open project{noDates.length!==1?'s have':' has'} no dates</b>, so {noDates.length!==1?'they cost':'it costs'} $0 here{noDates.some((r:any)=>r.lines.length)?' even though some have people on them':''}: {noDates.slice(0,6).map((r:any,i:number)=><span key={r.project.id}>{i?', ':''}<ProjLink r={r} openProject={openProject}/>{r.lines.length?<span style={{color:'#7A8FA6'}}> ({r.lines.length} on roster)</span>:null}</span>)}{noDates.length>6?` and ${noDates.length-6} more`:''}.</>})
-  const noRoster=portfolio.filter((r:any)=>!r.done&&!r.unset&&r.lines.length===0&&((r.project.end_date||'9999')>=fyRangeStart(fy))&&((r.project.start_date||'')<=fyRangeEnd(fy)))
+  const noDates=portfolio.filter((r:any)=>r.inScope&&!r.done&&r.unset)
+  if(noDates.length)insights.push({sev:'warning',key:'nodates',text:<><b>{noDates.length} open project{noDates.length!==1?'s have':' has'} no dates</b>, so {noDates.length!==1?'they cost':'it costs'} $0 here{noDates.some((r:any)=>r.lines.length)?(noDates.length===1?' even though it has people on it':' even though some have people on them'):''}: {noDates.slice(0,6).map((r:any,i:number)=><span key={r.project.id}>{i?', ':''}<ProjLink r={r} openProject={openProject}/>{r.lines.length?<span style={{color:'#7A8FA6'}}> ({r.lines.length} on roster)</span>:null}</span>)}{noDates.length>6?` and ${noDates.length-6} more`:''}.</>})
+  const noRoster=portfolio.filter((r:any)=>r.inScope&&!r.done&&!r.unset&&r.allLineCount===0&&((r.project.end_date||'9999')>=fyRangeStart(fy))&&((r.project.start_date||'')<=fyRangeEnd(fy)))
   if(noRoster.length)insights.push({sev:'warning',key:'noroster',text:<><b>{noRoster.length} dated project{noRoster.length!==1?'s have':' has'} nobody on the roster</b>, so {noRoster.length!==1?'they show':'it shows'} no cost: {noRoster.map((r:any,i:number)=><span key={r.project.id}>{i?', ':''}<ProjLink r={r} openProject={openProject}/></span>)}.</>})
   const burning=portfolio.filter((r:any)=>!r.done&&r.elapsedPct!=null&&r.spentPct!=null&&r.spentPct-r.elapsedPct>15)
   if(burning.length)insights.push({sev:'critical',key:'burn',text:<><b>Spending ahead of schedule:</b> {burning.map((r:any,i:number)=><span key={r.project.id}>{i?', ':''}<ProjLink r={r} openProject={openProject}/> ({r.spentPct}% spent, {r.elapsedPct}% of time gone)</span>)}.</>})
@@ -7262,6 +7284,7 @@ function BudgetDashboardView({portfolio,fy,setFy,fyOptions,people,roles,projects
     <div>
       <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:14,flexWrap:'wrap' as const}}>
         <FyPicker fy={fy} setFy={setFy} fyOptions={fyOptions}/>
+        <BudgetFilters filter={filter} setFilter={setFilter} teamOptions={teamOptions}/>
         <span style={{fontSize:12,color:'#7A8FA6'}}>{fyRange(fy)}{fy===curFy?` · today is in Q${curQ}`:''}</span>
         <span style={{fontSize:11,color:'#5C6E80',marginLeft:'auto'}}>Includes finished projects' spend in the year. Forecast = roster × allocation × project dates.</span>
       </div>
@@ -7395,6 +7418,24 @@ const fyRangeEnd=(fy:number)=>`${fy}-03-31`
 function ProjLink({r,openProject}:any){
   return<span onClick={(e)=>{e.stopPropagation();openProject(r.project.id)}} style={{color:'#F4F6F8',fontWeight:600,cursor:'pointer',borderBottom:'1px dotted #5C6E80'}}>{r.project.name}</span>
 }
+function BudgetFilters({filter,setFilter,teamOptions}:any){
+  const on=budgetFilterOn(filter)
+  return(
+    <div style={{display:'flex',alignItems:'center',gap:6}}>
+      <select value={filter.team} onChange={e=>setFilter((f:any)=>({...f,team:e.target.value}))} title="Team the person is on (open roles count toward their project's team)"
+        style={{background:filter.team!=='All'?'#1E3048':'#12202F',border:'1px solid '+(filter.team!=='All'?'#5DADE2':'#243447'),borderRadius:6,color:'#F4F6F8',fontSize:12,padding:'5px 8px'}}>
+        <option value="All">All teams</option>{teamOptions.map((t:string)=><option key={t} value={t}>{t}</option>)}
+      </select>
+      <div style={{display:'flex',border:'1px solid #243447',borderRadius:6,overflow:'hidden'}}>
+        {[['all','Everyone'],['contractor','Contractors'],['fte','FTEs']].map(([k,label])=>(
+          <button key={k} onClick={()=>setFilter((f:any)=>({...f,type:k}))} title={k==='all'?'Contractors, FTEs and open roles':k==='contractor'?'Contractors only (open roles left out)':'FTEs only (open roles left out)'}
+            style={{background:filter.type===k?'#5DADE2':'#12202F',color:filter.type===k?'#0D1B2A':'#B8C4D0',border:'none',padding:'5px 10px',fontSize:12,fontWeight:700,cursor:'pointer'}}>{label}</button>
+        ))}
+      </div>
+      {on&&<button onClick={()=>setFilter({team:'All',type:'all'})} style={{background:'none',border:'none',color:'#7A8FA6',fontSize:11,cursor:'pointer',textDecoration:'underline'}}>Clear</button>}
+    </div>
+  )
+}
 function FyPicker({fy,setFy,fyOptions}:any){
   return(
     <div style={{display:'flex',gap:3}}>
@@ -7406,7 +7447,7 @@ function FyPicker({fy,setFy,fyOptions}:any){
 }
 
 // ── Projects: every initiative with its dates, people, cost and fiscal-year split ──
-function BudgetProjectsView({portfolio,fy,setFy,fyOptions,expanded,setExpanded,onOpenProject,focus}:any){
+function BudgetProjectsView({portfolio,fy,setFy,fyOptions,expanded,setExpanded,onOpenProject,focus,filter,setFilter,teamOptions}:any){
   const [show,setShow]=useState('open') // open | all | done
   // Arriving from the dashboard: make sure the project is listed, then scroll to it.
   useEffect(()=>{
@@ -7416,16 +7457,14 @@ function BudgetProjectsView({portfolio,fy,setFy,fyOptions,expanded,setExpanded,o
     setTimeout(()=>document.getElementById(`budget-proj-${focus.id}`)?.scrollIntoView({block:'center',behavior:'smooth'}),60)
   },[focus])
   const [bFilter,setBFilter]=useState('all') // all | approved | pending
-  const [team,setTeam]=useState('All')
   const [q,setQ]=useState('')
   const [sort,setSort]=useState('start') // start | fy | total | name
-  const teams=[...new Set(portfolio.map((r:any)=>r.project.team).filter(Boolean))].sort() as string[]
   const rows=portfolio.filter((r:any)=>{
     if(show==='open'&&r.done)return false
     if(show==='done'&&!r.done)return false
     if(bFilter==='approved'&&r.status!=='approved')return false
     if(bFilter==='pending'&&r.status==='approved')return false
-    if(team!=='All'&&r.project.team!==team)return false
+    if(!r.inScope)return false
     if(q){const s=q.toLowerCase();if(!r.project.name.toLowerCase().includes(s)&&!r.lines.some((l:any)=>l.label.toLowerCase().includes(s)))return false}
     return true
   }).sort((a:any,b:any)=>{
@@ -7447,9 +7486,9 @@ function BudgetProjectsView({portfolio,fy,setFy,fyOptions,expanded,setExpanded,o
     <div>
       <div style={{display:'flex',alignItems:'center',gap:8,marginBottom:12,flexWrap:'wrap' as const}}>
         <FyPicker fy={fy} setFy={setFy} fyOptions={fyOptions}/>
+        <BudgetFilters filter={filter} setFilter={setFilter} teamOptions={teamOptions}/>
         <select value={show} onChange={e=>setShow(e.target.value)} style={sel}><option value="open">Open projects</option><option value="all">Open + done</option><option value="done">Done only</option></select>
         <select value={bFilter} onChange={e=>setBFilter(e.target.value)} style={sel}><option value="all">Any budget status</option><option value="approved">Approved</option><option value="pending">Not approved</option></select>
-        <select value={team} onChange={e=>setTeam(e.target.value)} style={sel}><option value="All">All teams</option>{teams.map(t=><option key={t}>{t}</option>)}</select>
         <input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search project or person" style={{...sel,width:190}}/>
         <select value={sort} onChange={e=>setSort(e.target.value)} style={sel}><option value="start">Sort: start date</option><option value="fy">Sort: FY{fy} cost</option><option value="total">Sort: total cost</option><option value="name">Sort: name</option></select>
         <button onClick={()=>setExpanded(allOpen?{}:Object.fromEntries(rows.map((r:any)=>[r.project.id,true])))} style={{...sel,cursor:'pointer',color:'#7A8FA6'}}>{allOpen?'Collapse all':'Expand all'}</button>
@@ -7576,6 +7615,8 @@ function BudgetTab({roles,setRoles,people,setPeople,projects,items,projectRoles,
   const [budgetFy,setBudgetFy]=useState<number>(()=>fyOf(localISO(new Date())).fy)
   const [projExpanded,setProjExpanded]=useState<any>({})
   const [projFocus,setProjFocus]=useState<any>(null)
+  const [budgetFilter,setBudgetFilterState]=useState<any>(()=>{try{return JSON.parse(localStorage.getItem('pg_budget_filter')||'')||{team:'All',type:'all'}}catch{return{team:'All',type:'all'}}})
+  const setBudgetFilter=(fn:any)=>setBudgetFilterState((prev:any)=>{const next=typeof fn==='function'?fn(prev):fn;try{localStorage.setItem('pg_budget_filter',JSON.stringify(next))}catch{};return next})
   const [capSel,setCapSel]=useState<any>(null) // {personId,key} — capacity cell drill-down
   const [capActualSel,setCapActualSel]=useState<any>(null) // {personId,key} — Actual row drill-down
   const [rfFy,setRfFy]=useState<any>(null)
@@ -7634,6 +7675,8 @@ function BudgetTab({roles,setRoles,people,setPeople,projects,items,projectRoles,
   }
 
   const portfolio=budgetPortfolio(projects,projectRoles,roles,people,items,itemAssignments)
+  const viewPortfolio=budgetFilterOn(budgetFilter)?budgetPortfolio(projects,projectRoles,roles,people,items,itemAssignments,budgetFilter):portfolio
+  const budgetTeamOptions=[...new Set([...people.map((p:any)=>p.team),...projects.map((p:any)=>p.team)].filter(Boolean))].sort() as string[]
   const curFyNum=fyOf(localISO(new Date())).fy
   const fyOptions=[...new Set([curFyNum,...portfolio.flatMap((r:any)=>[...r.byFy.keys()].filter(f=>r.byFy.get(f).cost>0))])].sort((a:any,b:any)=>a-b) as number[]
   const openBudgetProject=(id:string)=>{setView('projects');setProjExpanded((e:any)=>({...e,[id]:true}));setProjFocus({id,n:Date.now()})}
@@ -8793,8 +8836,8 @@ function BudgetTab({roles,setRoles,people,setPeople,projects,items,projectRoles,
         )
       })()}
 
-      {view==='dashboard'&&<BudgetDashboardView portfolio={portfolio} fy={budgetFy} setFy={setBudgetFy} fyOptions={fyOptions} people={people} roles={roles} projects={projects} projectRoles={projectRoles} items={items} openProject={openBudgetProject}/>}
-      {view==='projects'&&<BudgetProjectsView portfolio={portfolio} fy={budgetFy} setFy={setBudgetFy} fyOptions={fyOptions} expanded={projExpanded} setExpanded={setProjExpanded} onOpenProject={onOpenProject} focus={projFocus}/>}
+      {view==='dashboard'&&<BudgetDashboardView portfolio={viewPortfolio} filter={budgetFilter} setFilter={setBudgetFilter} teamOptions={budgetTeamOptions} fy={budgetFy} setFy={setBudgetFy} fyOptions={fyOptions} people={people} roles={roles} projects={projects} projectRoles={projectRoles} items={items} openProject={openBudgetProject}/>}
+      {view==='projects'&&<BudgetProjectsView portfolio={viewPortfolio} filter={budgetFilter} setFilter={setBudgetFilter} teamOptions={budgetTeamOptions} fy={budgetFy} setFy={setBudgetFy} fyOptions={fyOptions} expanded={projExpanded} setExpanded={setProjExpanded} onOpenProject={onOpenProject} focus={projFocus}/>}
     </div>
   )
 }
