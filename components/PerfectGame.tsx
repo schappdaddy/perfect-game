@@ -1,7 +1,9 @@
 'use client'
 import { TEAM_NAMES, useTeams, teamShort, teamColor, teamInk, teamOf } from './Teams'
 import { useState, useEffect, useRef, Fragment } from 'react'
-import { supabase, writeCount, whenWritesSettle } from '../lib/supabase'
+import { supabase, writeCount, whenWritesSettle, setWriteGuard } from '../lib/supabase'
+import { useMe, canSee, canEdit, canHome, canAssistant } from '../lib/access'
+import UsersTab from './Users'
 import * as XLSX from 'xlsx'
 import StrategyTab from './StrategyTab'
 import { EpicsSection } from './Epics'
@@ -5550,6 +5552,8 @@ function crumbAge(dateStr:string){
 function Desk({items,setItems,projects,setProjects,milestones,setMilestones,tasks,setTasks,ccrs,setCcrs,ccrItems,setCcrItems,space,openAssistant,epics=[]}:{epics?:any[],items:any[],setItems:any,projects:any[],setProjects:any,milestones:any[],setMilestones:any,tasks:any[],setTasks:any,ccrs:any[],setCcrs:any,ccrItems:any[],setCcrItems:any,space:string,openAssistant?:any}) {
   const [asstText,setAsstText]=useState('')
   const [deskSpace,setDeskSpace]=useState(space) // work | home | both — Desk is the one place worlds can meet
+  const homeOK=canHome(useMe())
+  const deskSpaces=(homeOK?[['work','🏢'],['home','🏠'],['both','⊕']]:[['work','🏢']]) as [string,string][]
   useEffect(()=>{setDeskSpace(space)},[space])
   const inDeskSpace=(x:any)=>deskSpace==='both'?true:spaceOf(x)===deskSpace
   const homeTag=(x:any)=>deskSpace==='both'&&spaceOf(x)==='home'
@@ -6059,7 +6063,7 @@ function Desk({items,setItems,projects,setProjects,milestones,setMilestones,task
           <button onClick={()=>shiftDate(1)} style={{background:'#1E3048',border:'1px solid #243447',borderRadius:6,color:'#7A8FA6',padding:'4px 10px',cursor:'pointer'}}>›</button>
           {!isToday&&<button onClick={()=>setDate(localISO(new Date()))} style={{background:'none',border:'1px solid #243447',borderRadius:6,color:'#C8973A',padding:'4px 10px',fontSize:11,cursor:'pointer'}}>Today</button>}
           <div style={{display:'flex',gap:3,marginLeft:8}}>
-            {([['work','🏢'],['home','🏠'],['both','⊕']] as [string,string][]).map(([k,icon])=>(
+            {deskSpaces.map(([k,icon])=>(
               <button key={k} onClick={()=>setDeskSpace(k)} title={k==='both'?'Combined view':k[0].toUpperCase()+k.slice(1)}
                 style={{background:deskSpace===k?'#C8973A':'transparent',color:deskSpace===k?'#0D1B2A':'#7A8FA6',border:'1px solid '+(deskSpace===k?'#C8973A':'#243447'),borderRadius:6,padding:'3px 9px',fontSize:12,fontWeight:700,cursor:'pointer'}}>{icon}</button>
             ))}
@@ -9672,7 +9676,13 @@ export default function PerfectGame() {
   const [strategyRoles,setStrategyRoles]=useState<any[]>([])
   const [releases,setReleases]=useState<any[]>([])
   const [loading,setLoading]=useState(true)
+  const me=useMe()
+  const homeOK=canHome(me)
   const [activeTab,setActiveTab]=useState('desk')
+  // View-only tabs: writes made while one is open are refused before they're sent
+  const tabRef=useRef(activeTab);tabRef.current=activeTab
+  useEffect(()=>{setWriteGuard(()=>canEdit(me,tabRef.current));return()=>setWriteGuard(null)},[me])
+  const [blockedNote,setBlockedNote]=useState(false)
   const [selectedProject,setSelectedProject]=useState<any>(null) // shared so Roadmap can open the same Project detail panel Projects uses
   const [space,setSpace]=useState('work')
   const [asstOpen,setAsstOpen]=useState(false)
@@ -9739,9 +9749,11 @@ useEffect(()=>{
     // A background reload that raced one of our own saves would put back the state from before
     // it: drop it and reload once the saves are done
     if(guard!==undefined&&writeCount()!==guard){reload();return}
-    if(itemData) setItems(itemData)
-    if(milestoneData) setMilestones(milestoneData)
-    if(taskData) setTasks(taskData)
+    // People without Home-space access never get Home records
+    const W=(d:any[]|null)=>d&&!homeOK?d.filter((x:any)=>spaceOf(x)==='work'):d
+    if(itemData) setItems(W(itemData)!)
+    if(milestoneData) setMilestones(W(milestoneData)!)
+    if(taskData) setTasks(W(taskData)!)
     if(ccrData) setCcrs(ccrData)
     if(ccrItemData) setCcrItems(ccrItemData)
     if(roleData) setRoles(roleData)
@@ -9752,7 +9764,7 @@ useEffect(()=>{
     if(sprintData) setSprints(sprintData)
     if(sprintAsgData) setSprintAssignments(sprintAsgData)
     if(sprintCfgData) setSprintConfig(sprintCfgData)
-    if(epicData) setEpics(epicData)
+    if(epicData) setEpics(W(epicData)!)
     if(stratData) setStrategies(stratData)
     if(trackData) setTracks(trackData)
     if(goalData) setTrackGoals(goalData)
@@ -9763,7 +9775,7 @@ useEffect(()=>{
 
     // Items that name a project that doesn't exist are shown as-is. (This used to recreate the
     // project, which brought deleted projects back and made duplicates during bulk adds.)
-    if(projectData) setProjects(projectData)
+    if(projectData) setProjects(W(projectData)!)
     setLoading(false)
   }
   load()
@@ -9774,11 +9786,18 @@ useEffect(()=>{
     clearTimeout(reloadTimer)
     reloadTimer=setTimeout(()=>whenWritesSettle(()=>load(writeCount())),400)
   }
+  // A change refused for view-only access: say so, and put back what's saved
+  let blockedTimer:any=null,lastBlockedReload=0
+  const onBlocked=()=>{
+    setBlockedNote(true);clearTimeout(blockedTimer);blockedTimer=setTimeout(()=>setBlockedNote(false),4000)
+    if(Date.now()-lastBlockedReload>5000){lastBlockedReload=Date.now();reload()}
+  }
+  window.addEventListener('pg:write-blocked',onBlocked)
   const ch1=supabase.channel('items').on('postgres_changes',{event:'INSERT',schema:'public',table:'items'},()=>reload()).subscribe()
   // UPDATE events excluded — our own bulk writes (reorders) were triggering a full reload per row
   const ch2=supabase.channel('projects').on('postgres_changes',{event:'INSERT',schema:'public',table:'projects'},()=>reload()).on('postgres_changes',{event:'DELETE',schema:'public',table:'projects'},()=>reload()).subscribe()
   const ch3=supabase.channel('milestones').on('postgres_changes',{event:'INSERT',schema:'public',table:'milestones'},()=>reload()).on('postgres_changes',{event:'DELETE',schema:'public',table:'milestones'},()=>reload()).subscribe()
- return()=>{clearTimeout(reloadTimer);supabase.removeChannel(ch1);supabase.removeChannel(ch2);supabase.removeChannel(ch3)}
+ return()=>{clearTimeout(reloadTimer);clearTimeout(blockedTimer);window.removeEventListener('pg:write-blocked',onBlocked);supabase.removeChannel(ch1);supabase.removeChannel(ch2);supabase.removeChannel(ch3)}
   },[])
   const totalViolations=projects.reduce((acc,p)=>{
     if(!p.start_date||!p.end_date) return acc
@@ -9800,7 +9819,13 @@ useEffect(()=>{
   {key:'stakeholder',label:'Stakeholder',icon:'◉'},
   {key:'done',label:'Done',icon:'✓'},
   {key:'budget',label:'Budget',icon:'$'},
-]
+  ...(me?.is_admin?[{key:'users',label:'Users',icon:'👤'}]:[]),
+].filter(t=>canSee(me,t.key))
+  // Land on the first tab this person can see
+  const visibleKeys=TABS.filter(tab=>space==='work'||!['teams','stakeholder','budget','sprints','strategy'].includes(tab.key)).map(t=>t.key)
+  const fallbackTab=visibleKeys.includes(activeTab)?null:visibleKeys[0]
+  useEffect(()=>{if(fallbackTab)setActiveTab(fallbackTab)},[fallbackTab])
+  const viewOnly=!canEdit(me,activeTab)
 
   if(loading) return(
     <div style={{height:'100vh',background:'#0D1B2A',display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:16}}>
@@ -9813,7 +9838,7 @@ useEffect(()=>{
   return(
     <div style={{display:'flex',flexDirection:'column',height:'100vh',background:'#0D1B2A',color:'#F4F6F8',fontFamily:"'Inter','Helvetica Neue',sans-serif",overflow:'hidden'}}>
       <div style={{display:'flex',alignItems:'center',borderBottom:'1px solid #243447',background:'#162436',flexShrink:0}}>
-        <div style={{padding:'0 20px',display:'flex',alignItems:'center',gap:10,borderRight:'1px solid #243447',height:50}}>
+        <div style={{padding:'0 20px',display:'flex',alignItems:'center',gap:10,borderRight:'1px solid #243447',height:50,flexShrink:0}}>
           <div style={{width:28,height:28,borderRadius:'50%',border:'2px solid #C8973A',display:'flex',alignItems:'center',justifyContent:'center'}}>
             <div style={{width:16,height:16,borderRadius:'50%',border:'1.5px solid #C8973A',borderTopColor:'transparent',transform:'rotate(45deg)'}}/>
           </div>
@@ -9823,7 +9848,7 @@ useEffect(()=>{
           </div>
         </div>
         <div style={{display:'flex',height:'100%',overflowX:'auto' as const,WebkitOverflowScrolling:'touch' as any}}>
-          {TABS.filter(tab=>space==='work'||!['teams','stakeholder','budget','sprints','strategy'].includes(tab.key)).map(tab=>(
+          {TABS.filter(tab=>visibleKeys.includes(tab.key)).map(tab=>(
             <button key={tab.key} onClick={()=>setActiveTab(tab.key)} style={{background:activeTab===tab.key?'#0D1B2A':'transparent',color:activeTab===tab.key?'#F4F6F8':'#7A8FA6',border:'none',borderBottom:activeTab===tab.key?'2px solid #C8973A':'2px solid transparent',padding:mobile?'0 10px':'0 13px',cursor:'pointer',fontSize:12.5,fontWeight:activeTab===tab.key?700:400,display:'flex',alignItems:'center',gap:6,height:'100%',position:'relative',whiteSpace:'nowrap' as const,flexShrink:0}}>
               <span style={{fontSize:mobile?17:15}}>{tab.icon}</span>
               {!mobile&&tab.label}
@@ -9835,7 +9860,7 @@ useEffect(()=>{
           {space==='work'&&!mobile&&<span style={{marginRight:6}}><FullPlanButton strategies={strategies} projects={lProjects} items={lItems} epics={lEpics} releases={releases} milestones={milestones} sprints={sprints}
             strategyItems={strategyItems} tracks={tracks} goals={trackGoals} deps={lDeps} strategyRoles={strategyRoles} projectRoles={projectRoles} people={people} roles={roles} teams={TEAMS}
             workTypeOf={(i:any)=>workTypeOfItem(i,projects)} epicWorkTypeOf={(e:any)=>epicWorkType(e,projects)}/></span>}
-          {([['work','🏢','Work'],['home','🏠','Home']] as [string,string,string][]).map(([k,icon,label])=>(
+          {homeOK&&([['work','🏢','Work'],['home','🏠','Home']] as [string,string,string][]).map(([k,icon,label])=>(
             <button key={k} onClick={()=>setSpace(k)}
               style={{background:space===k?'#C8973A':'transparent',color:space===k?'#0D1B2A':'#7A8FA6',border:'1px solid '+(space===k?'#C8973A':'#243447'),borderRadius:14,padding:mobile?'4px 9px':'4px 12px',fontSize:11,fontWeight:700,cursor:'pointer',whiteSpace:'nowrap' as const}}>
               {icon}{!mobile&&' '+label}
@@ -9845,8 +9870,14 @@ useEffect(()=>{
         {!mobile&&<div title="Deckers Brands · Retail Technology" style={{display:'flex',gap:8,padding:'0 16px',alignItems:'center',fontSize:11,color:'#7A8FA6',whiteSpace:'nowrap' as const}}>
           <span>{items.length} items · {projects.length} initiatives · {milestones.length} milestones</span>
         </div>}
+        <button onClick={()=>supabase.auth.signOut()} title={me?.email?`Signed in as ${me.email}. Sign out`:'Sign out'}
+          style={{background:'none',border:'1px solid #243447',borderRadius:14,color:'#7A8FA6',fontSize:11,padding:'4px 11px',marginRight:12,cursor:'pointer',whiteSpace:'nowrap' as const,flexShrink:0}}>Sign out</button>
       </div>
+      {viewOnly&&<div style={{background:'#13283D',borderBottom:'1px solid #243447',color:'#9FC3E0',fontSize:11.5,padding:'5px 16px',flexShrink:0}}>👁 View only. You can look around and export, but changes on this tab aren’t saved.</div>}
+      {blockedNote&&<div role="status" style={{position:'fixed',top:62,left:'50%',transform:'translateX(-50%)',zIndex:9000,background:'#3A1F22',border:'1px solid rgba(231,76,60,0.5)',color:'#F1A39A',fontSize:12.5,borderRadius:8,padding:'8px 14px',boxShadow:'0 6px 20px rgba(0,0,0,0.4)'}}>You have view-only access here, so that change wasn’t saved.</div>}
       <div style={{flex:1,overflow:'hidden'}}>
+        {visibleKeys.length===0&&<div style={{padding:40,textAlign:'center' as const,color:'#7A8FA6',fontSize:13}}>You don’t have access to any tabs{space==='home'?' in this space':''} yet. Ask the person who invited you.</div>}
+        {activeTab==='users'&&me?.is_admin&&<UsersTab/>}
         {activeTab==='backlog'&&<Backlog mode="list" items={sItems} setItems={setSItems} projects={sProjects} setProjects={setSProjects} space={space} ccrs={ccrs} ccrItems={ccrItems} setCcrItems={setCcrItems} epics={lEpics} setEpics={setLEpics} sustainPct={Number(strategies[0]?.bau_pct??30)} releases={releases} setReleases={setReleases} milestones={sMilestones} setMilestones={setSMilestones}/>}
         {activeTab==='planning'&&<Backlog mode="plan" items={sItems} setItems={setSItems} projects={sProjects} setProjects={setSProjects} space={space} ccrs={ccrs} ccrItems={ccrItems} setCcrItems={setCcrItems} epics={lEpics} setEpics={setLEpics} sustainPct={Number(strategies[0]?.bau_pct??30)} releases={releases} setReleases={setReleases} milestones={sMilestones} setMilestones={setSMilestones}/>}
         {activeTab==='strategy'&&<StrategyTab releases={releases} projects={lProjects} setProjects={setLProjects} strategies={strategies} setStrategies={setStrategies} tracks={tracks} setTracks={setTracks} goals={trackGoals} setGoals={setTrackGoals} deps={lDeps} setDeps={setProjectDeps}
@@ -9861,9 +9892,9 @@ useEffect(()=>{
           strategyItems={strategyItems} tracks={tracks} goals={trackGoals} deps={lDeps} strategyRoles={strategyRoles} projectRoles={projectRoles} people={people} roles={roles}
           workTypeOf={(i:any)=>workTypeOfItem(i,projects)} epicWorkTypeOf={(e:any)=>epicWorkType(e,projects)} onOpenProject={(p:any)=>{setSelectedProject(p);setActiveTab('projects')}}/>}
         {activeTab==='desk'&&<Desk epics={lEpics} items={lItems} setItems={setLItems} projects={lProjects} setProjects={setLProjects} milestones={milestones} setMilestones={setMilestones} tasks={tasks} setTasks={setTasks} ccrs={ccrs} setCcrs={setCcrs} ccrItems={ccrItems} setCcrItems={setCcrItems} space={space} openAssistant={(t:string)=>{setAsstSeed(t);setAsstOpen(true)}}/>}
-        <Assistant open={asstOpen} setOpen={setAsstOpen} seed={asstSeed} setSeed={setAsstSeed} items={items} setItems={setItems} projects={projects} setProjects={setProjects} milestones={milestones} tasks={tasks} setTasks={setTasks} ccrs={ccrs} setCcrs={setCcrs} ccrItems={ccrItems} setCcrItems={setCcrItems} space={space}
+        {canAssistant(me)&&<Assistant open={asstOpen} setOpen={setAsstOpen} seed={asstSeed} setSeed={setAsstSeed} items={items} setItems={setItems} projects={projects} setProjects={setProjects} milestones={milestones} tasks={tasks} setTasks={setTasks} ccrs={ccrs} setCcrs={setCcrs} ccrItems={ccrItems} setCcrItems={setCcrItems} space={space}
           epics={epics} setEpics={setEpics} strategies={strategies} tracks={tracks} setTracks={setTracks} goals={trackGoals} setGoals={setTrackGoals} deps={projectDeps} setDeps={setProjectDeps}
-          strategyItems={strategyItems} setStrategyItems={setStrategyItems}/>
+          strategyItems={strategyItems} setStrategyItems={setStrategyItems}/>}
         {activeTab==='stakeholder'&&<Stakeholder items={sItems} projects={sProjects} milestones={sMilestones}/>}
         {activeTab==='done'&&<DoneTab items={dItems} setItems={setDItems} projects={dProjects} setProjects={setDProjects} epics={epics.filter(inSpace)} setEpics={setEpics} ccrs={ccrs} ccrItems={ccrItems} space={space}/>}
         {activeTab==='budget'&&<BudgetTab roles={roles} setRoles={setRoles} people={people} setPeople={setPeople} projects={sProjects} setProjects={setSProjects} items={sItems} projectRoles={projectRoles} setProjectRoles={setProjectRoles} itemAssignments={itemAssignments} qBudgets={qBudgets} setQBudgets={setQBudgets} onOpenProject={(p:any)=>{setSelectedProject(p);setActiveTab('projects')}}/>}
