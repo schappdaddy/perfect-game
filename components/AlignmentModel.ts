@@ -19,10 +19,10 @@ import { typeName, typeColor } from './MilestoneTypes'
 export type AlignInput={month:string,items:any[],epics:any[],projects:any[],releases:any[],milestones:any[],mTypes:any[],intakeStages:any[],updates:any[]}
 export type Progress={n:number,done:number,deployed:number,ready:number,fly:number,pct:number,days:number|null,risk:'red'|'amber'|'green'|'none'}
 
-export const SECTION_KEYS=['initiatives','release','roadmap','schedule','decisions','milestones','intake'] as const
+export const SECTION_KEYS=['initiatives','release','roadmap','backlog','schedule','decisions','milestones','intake'] as const
 export type SectionKey=typeof SECTION_KEYS[number]
 export const SECTION_TITLES:Record<SectionKey,string>={
-  initiatives:'Initiatives',release:'Release review',roadmap:'Roadmap',schedule:'Quarter release schedule',
+  initiatives:'Initiatives',release:'Release review',roadmap:'Roadmap',backlog:'Initiative backlog',schedule:'Quarter release schedule',
   decisions:'Decisions and asks',milestones:'Notable milestones',intake:'New ideas from intake',
 }
 
@@ -163,6 +163,11 @@ export function alignmentModel(inp:AlignInput){
   const roadmap=initRows.filter(r=>(r.p.start_date&&(r.p.end_date||r.p.ongoing))&&r.p.start_date<=rEnd&&(r.p.ongoing||r.p.end_date>=rStart))
     .sort((a,b)=>String(a.p.start_date).localeCompare(String(b.p.start_date))||a.p.name.localeCompare(b.p.name))
   const undated=openInits.filter(r=>!(r.p.start_date&&(r.p.end_date||r.p.ongoing)))
+  // Initiative backlog: open initiatives not on the roadmap (no dates yet), most important first
+  const stageOf=(p:any)=>intakeStages.find((s:any)=>s.id===p.intake_stage_id)?.name||''
+  const backlog=undated.map(r=>({...r,stage:stageOf(r.p),priority:r.p.priority||'',
+    planned:[r.quarter?r.quarter.replace('-',' '):'',r.goLive?`go-live ${fmtMonthKey(r.goLive)}`:''].filter(Boolean).join(' · ')}))
+    .sort((a,b)=>(PRI[a.priority]||9)-(PRI[b.priority]||9)||Number(a.proposed)-Number(b.proposed)||a.p.name.localeCompare(b.p.name))
 
   // ── 4 The quarter's release schedule, by month ──────────────────────────
   const quarter={...roadQuarters[0],qk:quarterKey(q0.fy,q0.q),
@@ -200,6 +205,6 @@ export function alignmentModel(inp:AlignInput){
   const intake={rows:intakeRows,stages:[...new Set(intakeRows.map(r=>r.stage))],unplaced:intakeRows.filter(r=>!r.place.placed).length,
     backlogOpen:uncommitted.length,backlogP12:uncommitted.filter((i:any)=>i.priority==='P1'||i.priority==='P2').length}
 
-  return{month,monthLabel:fmtMonthKey(month),fy,initRows,initSummary,release,roadQuarters,roadMonths,roadmap,undated,quarter,decisions,milestones:milestonesOut,intake}
+  return{month,monthLabel:fmtMonthKey(month),fy,initRows,initSummary,release,roadQuarters,roadMonths,roadmap,undated,backlog,quarter,decisions,milestones:milestonesOut,intake}
 }
 export type AlignModel=ReturnType<typeof alignmentModel>

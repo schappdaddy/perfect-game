@@ -20,6 +20,7 @@ const SUBS:Record<SectionKey,string>={
   initiatives:'Every initiative and where it stands',
   release:'What ships this month, how much is done, and what needs attention',
   roadmap:'Dated initiatives over this quarter and the next two',
+  backlog:'Active initiatives with no dates yet, most important first',
   schedule:"This quarter's releases, month by month",
   decisions:'Flagged for stakeholder discussion: edit the notes here',
   milestones:'Last month, this month and coming up',
@@ -204,6 +205,16 @@ export default function StakeholderPrep({items,setItems,projects,setProjects,epi
         {!m.roadmap.length&&<div style={{fontSize:12,color:C.muted,fontStyle:'italic',padding:'6px 0'}}>No dated initiatives in these quarters.</div>}
                 <div style={{fontSize:11,color:C.muted,marginTop:8}}>The deck keeps it to initiatives: one timeline, with go-lives, proposed work and health.</div>
         {m.undated.length>0&&<div style={{fontSize:11.5,color:C.muted,marginTop:8}}>{m.undated.length} active initiative{m.undated.length!==1?'s have no dates and aren’t':' has no dates and isn’t'} shown: {m.undated.map(r=>r.p.name).join(', ')}</div>}
+      </Sec>
+
+      <Sec include={include} setInclude={setInclude} k="backlog">
+        {!m.backlog.length?<div style={{fontSize:12,color:C.muted,fontStyle:'italic'}}>Every active initiative is on the roadmap.</div>:
+        <table style={{width:'100%',borderCollapse:'collapse'}}><thead><tr>{['Initiative','Team','Priority','Intake stage','Status','Pencilled in'].map(h=><th key={h} style={th}>{h}</th>)}</tr></thead><tbody>
+          {m.backlog.map(r=><tr key={r.p.id}>
+            <td style={{...td,fontWeight:700}}>{r.p.name}{r.proposed&&<span style={{fontSize:9.5,fontWeight:800,color:'#E8B95A',marginLeft:6}}>PROPOSED</span>}{r.desc&&<div style={{fontSize:11,fontWeight:400,color:C.muted}}>{r.desc}</div>}</td>
+            <td style={{...td,color:C.muted}}>{r.team}</td><td style={{...td,fontWeight:800,color:r.priority==='P1'?'#E74C3C':r.priority==='P2'?'#E8B95A':C.muted}}>{r.priority||'—'}</td>
+            <td style={{...td,color:C.muted}}>{r.stage||'—'}</td><td style={{...td,color:C.muted}}>{r.status}</td><td style={{...td,color:r.planned?C.text:C.muted}}>{r.planned||'Not yet'}</td>
+          </tr>)}</tbody></table>}
       </Sec>
 
       <Sec include={include} setInclude={setInclude} k="schedule" title={`${m.quarter.label} release schedule`}>

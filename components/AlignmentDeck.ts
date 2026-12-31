@@ -118,7 +118,7 @@ export async function exportAlignmentPptx({model:m,include,fileName}:{model:Alig
   const sub='Retail Technology'
   const R=m.release,MON=monthName(m.month)
   const order=(Object.keys(SECTION_TITLES) as SectionKey[]).filter(k=>include[k])
-  const names:Record<SectionKey,string>={initiatives:'Where our initiatives stand',release:`The ${MON} release`,roadmap:'The roadmap',schedule:`${m.quarter.label} releases`,decisions:'Decisions we need from you',milestones:'Milestones',intake:'New ideas coming in'}
+  const names:Record<SectionKey,string>={initiatives:'Where our initiatives stand',release:`The ${MON} release`,roadmap:'The roadmap',backlog:'Initiative backlog: not on the roadmap yet',schedule:`${m.quarter.label} releases`,decisions:'Decisions we need from you',milestones:'Milestones',intake:'New ideas coming in'}
   const T=(k:SectionKey,t?:string)=>`${String(order.indexOf(k)+1).padStart(2,'0')}  ${t||names[k]}`
   titleSlide(pptx,`Roadmap alignment · ${MON} ${m.month.slice(0,4)}`,['Retail Technology',order.map((k,i)=>`${i+1}  ${names[k]}`).join('\n'),stamp])
 
@@ -165,6 +165,14 @@ export async function exportAlignmentPptx({model:m,include,fileName}:{model:Alig
 
   // 3 Roadmap
   if(include.roadmap)roadmapSlides(pptx,m,T('roadmap'),sub)
+
+  // Initiative backlog: initiatives with no dates yet
+  if(include.backlog){
+    const B=m.backlog
+    if(B.length)table(pptx,T('backlog'),`${plural(B.length,'initiative','initiatives')} waiting for a slot on the roadmap · ${sub}`,['Initiative','Team','Priority','Intake stage','Status','Pencilled in'],[5.0,0.9,1.0,2.0,1.4,2.0],
+      B.map(r=>({cells:[nameCell(r.p.name,tr(r.desc,95),r.proposed?'PROPOSED':''),r.team,{text:r.priority||'—',options:{fontSize:11,bold:true,color:r.priority==='P1'?RED:r.priority==='P2'?AMBERC:INK}},r.stage||'—',stakeholderStatus(r.status),r.planned||'Not yet']})),9)
+    else frame(pptx,T('backlog'),sub).addText('Every active initiative is on the roadmap.',{x:0.75,y:1.5,w:12,h:0.4,fontSize:16,italic:true,color:MUTED})
+  }
 
   // 4 The quarter's releases, month by month
   if(include.schedule){
