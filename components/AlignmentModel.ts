@@ -37,10 +37,14 @@ const INTAKE_OUT=/^(not needed|done|rejected|delivery|in delivery)$/i
 const pad=(n:number)=>String(n).padStart(2,'0')
 const lastDay=(k:string)=>{const[y,m]=k.split('-').map(Number);return `${k}-${pad(new Date(y,m,0).getDate())}`}
 const todayISO=()=>{const d=new Date();return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`}
+// The first sentence of a description, for slides
+export const brief=(t:any,n=120)=>{const x=String(t||'').replace(/\s+/g,' ').trim();if(!x)return '';const first=x.split(/(?<=[.!?])\s/)[0];return first.length>n?first.slice(0,n-1)+'…':first}
 export const shortTeam=(t:any)=>t?teamShort(t)||t:''
 export const fmtDate=(iso?:string|null)=>{if(!iso)return '';const[y,m,d]=iso.split('-').map(Number);return new Date(y,m-1,d).toLocaleDateString('en-US',{month:'short',day:'numeric'})}
 export const fmtDateY=(iso?:string|null)=>{if(!iso)return '';const[y,m,d]=iso.split('-').map(Number);return new Date(y,m-1,d).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})}
 export const deployedStatus=(s:any)=>s==='Hypercare'||(isClosedStatus(s)&&!isDroppedStatus(s))
+// What stakeholders see: Ready to Release (and Hypercare) is the same as Done to them
+export const stakeholderStatus=(s:any)=>!s?'':deployedStatus(s)||s==='Ready to Release'?'Done':s
 export const kindOf=(kind:string,x:any)=>kind==='project'?'Initiative':kind==='epic'?'Epic':x.request_type==='Bug'?'Bug':'Story'
 // Flagged for stakeholders (same rule as the rest of the app)
 export const flaggedForStakeholders=(x:any)=>!!x.flagged&&!isClosedStatus(x.status)&&(x.flag_audience==='stakeholder'||x.flag_audience==='both'||!x.flag_audience)
@@ -91,7 +95,7 @@ export function alignmentModel(inp:AlignInput){
   const initRows=inits.map((p:any)=>{
     const sts=storiesOfInit(p),u=latest.get(p.id)||null
     const closed=isClosedStatus(p.status)
-    return{p,key:jiraKeyOf(p)||'',team:shortTeam(p.team),status:p.status||'Backlog',rag:p.rag||'',proposed:p.planning_state==='proposed',
+    return{p,desc:brief(p.description),key:jiraKeyOf(p)||'',team:shortTeam(p.team),status:p.status||'Backlog',rag:p.rag||'',proposed:p.planning_state==='proposed',
       closed,timeline:timeline(p),goLive:p.release_month||null,quarter:p.plan_quarter||null,
       progress:{n:sts.length,done:sts.filter((i:any)=>deployedStatus(i.status)||i.status==='Ready to Release').length},
       update:u,group:closed?`Done in FY${String(fy).slice(-2)}`:(STATUS_ORDER.includes(p.status)?p.status:'Other')}
@@ -117,7 +121,13 @@ export function alignmentModel(inp:AlignInput){
     const lone=eps.filter((e:any)=>!items.some((i:any)=>i.epic_id===e.id&&live(i)))
     const goLives=projects.filter((p:any)=>live(p)&&!p.sustain_quarter&&p.release_month===k)
     const counted=[...its,...lone]
-    return{k,r,blocked:!!r?.no_release,date:r?.release_date||null,lock:r?.scope_lock_date||null,text:releaseText(releases,k),items:its,epics:eps,goLives,
+    // What ships, at feature level: each epic with how much of it is done, and work with no
+    // epic counted per initiative
+    const doneish=(x:any)=>deployedStatus(x.status)||x.status==='Ready to Release'
+    const features=eps.map((e:any)=>{const sts=its.filter((i:any)=>i.epic_id===e.id);return{name:e.name,home:homeOf('epic',e)?.name||'',n:sts.length,done:sts.length?sts.filter(doneish).length:(doneish(e)?1:0),ready:sts.length?sts.every(doneish):doneish(e)}})
+    const loose=new Map<string,{home:string,n:number,done:number,bugs:number}>()
+    for(const i of its.filter((i:any)=>!i.epic_id)){const h=homeOf('item',i)?.name||'Fixes and improvements';const g=loose.get(h)||{home:h,n:0,done:0,bugs:0};g.n++;if(doneish(i))g.done++;if(i.request_type==='Bug')g.bugs++;loose.set(h,g)}
+    return{k,r,features,loose:[...loose.values()],blocked:!!r?.no_release,date:r?.release_date||null,lock:r?.scope_lock_date||null,text:releaseText(releases,k),items:its,epics:eps,goLives,
       progress:progressOf(counted.length?counted:goLives,k),points:its.filter(open).reduce((s:number,i:any)=>s+(EFFORT_POINTS[i.effort]||0),0)}
   }
   const rel=releaseFor(month)

@@ -165,17 +165,17 @@ export default function StakeholderPrep({items,setItems,projects,setProjects,epi
         {R.blocked?<div style={{fontSize:13,color:C.muted,fontStyle:'italic'}}>There's no release this month. Pick another month above.</div>:<>
         <div style={{fontSize:12.5,color:C.muted,marginBottom:10}}>{R.date?<>Goes out <b style={{color:C.text}}>{fmtDate(R.date)}</b></>:'Release date not set'}{R.lock&&<> · scope lock <b style={{color:R.lockPassed?'#E74C3C':C.text}}>{fmtDate(R.lock)}{R.lockPassed?' (passed)':''}</b></>}{R.progress?.days!=null&&<> · {R.progress.days<0?`${-R.progress.days} days ago`:`${R.progress.days} days to go`}</>}</div>
         <div style={{display:'flex',gap:10,flexWrap:'wrap' as const,marginBottom:10}}>
-          <Stat label="In the release" val={R.counts.total}/><Stat label="Completed" val={R.counts.deployed} color="#2ECC71"/><Stat label="Ready to release" val={R.counts.ready} color="#7DCEA0"/>
+          <Stat label="In the release" val={R.counts.total}/><Stat label="Done (incl. ready to release)" val={R.counts.deployed+R.counts.ready} color="#2ECC71"/>
           <Stat label="In progress" val={R.counts.fly} color="#5DADE2"/><Stat label="Not started" val={R.counts.notStarted} color={C.muted}/><Stat label="Initiatives going live" val={R.counts.goLives} color={C.gold}/>
         </div>
-        {R.progress&&<div style={{height:8,background:C.deep,borderRadius:4,overflow:'hidden',display:'flex',marginBottom:12}} title={`${R.progress.pct}% done or ready`}>
-          <div style={{width:`${R.progress.deployed/R.progress.n*100}%`,background:'#27AE60'}}/><div style={{width:`${R.progress.ready/R.progress.n*100}%`,background:'#7DCEA0'}}/><div style={{width:`${R.progress.fly/R.progress.n*100}%`,background:'#5DADE2'}}/>
+        {R.progress&&<div style={{height:8,background:C.deep,borderRadius:4,overflow:'hidden',display:'flex',marginBottom:12}} title={`${R.progress.pct}% done`}>
+          <div style={{width:`${R.progress.done/R.progress.n*100}%`,background:'#27AE60'}}/><div style={{width:`${R.progress.fly/R.progress.n*100}%`,background:'#5DADE2'}}/>
         </div>}
         <div style={{display:'grid',gridTemplateColumns:'repeat(3,minmax(0,1fr))',gap:10}}>
           <Box title="Going live" n={R.goLives.length} empty="No initiative goes live in this release.">{R.goLives.map((p:any)=>line(<><b>◈ {p.name}</b> <span style={{color:C.muted}}>· {p.status}</span></>,undefined,p.id))}</Box>
           <Box title="By initiative" n={R.byInit.length} empty="Nothing tagged to this release yet.">{R.byInit.map(g=>line(<>{g.home} <span style={{color:g.done===g.rows.length?'#2ECC71':C.muted}}>· {g.done}/{g.rows.length} done</span></>,undefined,g.home))}</Box>
           <Box title={`Milestones in ${fmtMonthKey(month).split(' ')[0]}`} n={R.milestones.length} empty="No milestones this month.">{R.milestones.map(x=>line(<><span style={{color:C.muted}}>{fmtDate(x.date)}</span> {x.name}{x.init&&<span style={{color:C.muted}}> · {x.init}</span>}{x.done&&' ✓'}</>,undefined,x.m.id))}</Box>
-          <Box title={R.lockPassed?'Not ready at scope lock':'Not ready yet'} n={R.notReady.length} empty="Everything is ready to release.">{R.notReady.map(r=>line(<>{r.key&&<span style={{color:C.muted}}>{r.key} </span>}{r.name} <span style={{color:stClr(r.status)}}>· {r.status}</span></>,undefined,r.x.id))}</Box>
+          <Box title={R.lockPassed?'Not done at scope lock':'Not done yet'} n={R.notReady.length} empty="Everything is done.">{R.notReady.map(r=>line(<>{r.key&&<span style={{color:C.muted}}>{r.key} </span>}{r.name} <span style={{color:stClr(r.status)}}>· {r.status}</span></>,undefined,r.x.id))}</Box>
           <Box title="P1 / P2 waiting for a release" n={R.p12Waiting.length} empty="No P1/P2 work is waiting.">{R.p12Waiting.map(r=>line(<><b style={{color:r.priority==='P1'?'#E74C3C':'#E8B95A'}}>{r.priority}</b> {r.key&&<span style={{color:C.muted}}>{r.key} </span>}{r.name}</>,undefined,r.x.id))}</Box>
           <Box title={`Top of the backlog · ${R.uncommittedCount} uncommitted`} n={R.topBacklog.length} empty="Nothing uncommitted.">{R.topBacklog.map((r,i)=>line(<><span style={{color:C.muted}}>{i+1}.</span> {r.key&&<span style={{color:C.muted}}>{r.key} </span>}{r.name}{r.priority&&<span style={{color:C.muted}}> · {r.priority}</span>}</>,undefined,r.x.id))}</Box>
         </div>
@@ -202,8 +202,8 @@ export default function StakeholderPrep({items,setItems,projects,setProjects,epi
                 fontSize:10,fontWeight:700,color:r.proposed?'#6E3B0E':'#fff',paddingLeft:5,overflow:'hidden',whiteSpace:'nowrap',lineHeight:'16px'}}>{r.status}{r.goLive?` · go-live ${fmtMonthKey(r.goLive).slice(0,3)}`:''}</div>
             </div></div>})}
         {!m.roadmap.length&&<div style={{fontSize:12,color:C.muted,fontStyle:'italic',padding:'6px 0'}}>No dated initiatives in these quarters.</div>}
+                <div style={{fontSize:11,color:C.muted,marginTop:8}}>The deck keeps it to initiatives: one timeline, with go-lives, proposed work and health.</div>
         {m.undated.length>0&&<div style={{fontSize:11.5,color:C.muted,marginTop:8}}>{m.undated.length} active initiative{m.undated.length!==1?'s have no dates and aren’t':' has no dates and isn’t'} shown: {m.undated.map(r=>r.p.name).join(', ')}</div>}
-        <div style={{fontSize:11,color:C.muted,marginTop:6}}>The deck also includes the promoted strategy's roadmap slides (by track and by team), when there is one.</div>
       </Sec>
 
       <Sec include={include} setInclude={setInclude} k="schedule" title={`${m.quarter.label} release schedule`}>
@@ -212,7 +212,7 @@ export default function StakeholderPrep({items,setItems,projects,setProjects,epi
             <div style={{fontSize:13.5,fontWeight:800,color:C.text}}>{x.label}</div>
             <div style={{fontSize:11.5,color:C.muted,marginBottom:6}}>{x.blocked?'No release':x.date?`Release ${fmtDate(x.date)}${x.lock?` · lock ${fmtDate(x.lock)}`:''}`:'Date not set'}</div>
             {!x.blocked&&<>
-              <div style={{fontSize:12,color:C.text,marginBottom:4}}>{x.epics.length} epic{x.epics.length!==1?'s':''} · {x.items.length} item{x.items.length!==1?'s':''}{x.progress&&<span style={{color:x.progress.risk==='red'?'#E74C3C':x.progress.risk==='amber'?'#E8B95A':x.progress.pct===100?'#2ECC71':C.muted,fontWeight:800}}> · {x.progress.pct}% done or ready</span>}</div>
+              <div style={{fontSize:12,color:C.text,marginBottom:4}}>{x.epics.length} epic{x.epics.length!==1?'s':''} · {x.items.length} item{x.items.length!==1?'s':''}{x.progress&&<span style={{color:x.progress.risk==='red'?'#E74C3C':x.progress.risk==='amber'?'#E8B95A':x.progress.pct===100?'#2ECC71':C.muted,fontWeight:800}}> · {x.progress.pct}% done</span>}</div>
               {x.goLiveNames.map((n:string)=>line(<b>◈ {n}</b>,C.gold,n))}
               {x.epicNames.slice(0,6).map((n:string,i:number)=>line(`◆ ${n}`,'#E59866',i))}
               {x.epicNames.length>6&&line(`+ ${x.epicNames.length-6} more epics`,C.muted)}
@@ -220,7 +220,7 @@ export default function StakeholderPrep({items,setItems,projects,setProjects,epi
             </>}
           </div>)}
         </div>
-        <div style={{fontSize:11,color:C.muted,marginTop:8}}>The deck adds a summary table and the quarter's release boards from the Planning tab.</div>
+        <div style={{fontSize:11,color:C.muted,marginTop:8}}>The deck shows each month at feature level: go-lives, epics and milestones.</div>
       </Sec>
 
       <Sec include={include} setInclude={setInclude} k="decisions">

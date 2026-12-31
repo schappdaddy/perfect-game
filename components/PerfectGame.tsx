@@ -22,6 +22,7 @@ import { EpicRow, EpicPanel, epicProject, epicWorkType, convertStoryToEpic, conv
 import { FullPlanButton } from './FullPlanExport'
 import TeamPrep from './TeamPrep'
 import StakeholderPrep from './StakeholderPrep'
+import { stakeholderStatus } from './AlignmentModel'
 import { ReadinessPips } from './Readiness'
 import { TaskPanel, NotesEditor, NotesToolbar, WeekNotes, NoteMentions } from './DeskNotebook'
 import WorkQuickView from './WorkQuickView'
@@ -5263,7 +5264,7 @@ function ComposeUpdate({projects,milestones,items,onClose}:{projects:any[],miles
       <td style="${TD_}overflow:hidden;word-wrap:break-word;"><b>${i.name}</b></td>
       <td style="${TD_}overflow:hidden;">${i.parent_project||'<span style="color:#7F7F7F;">—</span>'}</td>
       <td style="${TD_}white-space:nowrap;">${priTxt(i.priority)}</td>
-      <td style="${TD_}overflow:hidden;">${hs(i.status)}</td>
+      <td style="${TD_}overflow:hidden;">${hs(stakeholderStatus(i.status))}</td>
       <td style="${TD_}overflow:hidden;">${hs(i.team)}</td>
     </tr>`
     const itemHead=(n?:boolean)=>`${n?'<colgroup><col style="width:26px;"/><col style="width:88px;"/><col style="width:280px;"/><col style="width:160px;"/><col style="width:36px;"/><col style="width:140px;"/><col style="width:140px;"/></colgroup>':'<colgroup><col style="width:88px;"/><col style="width:280px;"/><col style="width:160px;"/><col style="width:36px;"/><col style="width:140px;"/><col style="width:140px;"/></colgroup>'}<tr>${n?`<th style="${TH_}">#</th>`:''}<th style="${TH_}">Jira</th><th style="${TH_}">Item</th><th style="${TH_}">Initiative</th><th style="${TH_}">Pri</th><th style="${TH_}">Status</th><th style="${TH_}">Team</th></tr>`
@@ -5278,7 +5279,7 @@ function ComposeUpdate({projects,milestones,items,onClose}:{projects:any[],miles
       <tr><th style="${TH_}">Initiative</th><th style="${TH_}">Status</th><th style="${TH_}">RAG</th><th style="${TH_}">Discussion Notes</th></tr>
       ${flaggedProj.map((p:any)=>`<tr>
         <td style="${TD_}overflow:hidden;"><b>${p.name}</b></td>
-        <td style="${TD_}overflow:hidden;">${hs(p.status)}</td>
+        <td style="${TD_}overflow:hidden;">${hs(stakeholderStatus(p.status))}</td>
         <td style="${TD_}white-space:nowrap;color:${p.rag==='Red'?'#C00000':p.rag==='Amber'?'#E36C09':p.rag==='Green'?'#1F8A3B':'#595959'};font-weight:bold;">${p.rag||'—'}</td>
         <td style="${TD_}line-height:1.5;">${p.flag_notes||'<span style="color:#7F7F7F;font-style:italic;">—</span>'}</td>
       </tr>`).join('')}</table>`:''
@@ -5309,7 +5310,7 @@ function ComposeUpdate({projects,milestones,items,onClose}:{projects:any[],miles
         .sort((a:any,b:any)=>((PRIORITY_ORDER[a.priority]??4)-(PRIORITY_ORDER[b.priority]??4))||((a.committed_priority??999)-(b.committed_priority??999)))
       const timeline=p.ongoing?`${p.start_date?hs(fmtD(p.start_date))+' – ':''}Ongoing ∞`:(p.start_date&&p.end_date?`${hs(fmtD(p.start_date))} – ${hs(fmtD(p.end_date))}`:'')
       return `<div style="margin:0 0 18px;">
-        <div style="font-size:14px;font-weight:bold;color:#1F1F1F;border-bottom:1px solid #D9D9D9;padding-bottom:3px;margin-bottom:5px;">${p.name}${tag?` <span style="font-size:11px;font-weight:bold;color:#7F7F7F;">[${tag}]</span>`:''} <span style="font-size:12px;font-weight:normal;color:#595959;">— ${ragTxt(p.rag)}${p.status?` | ${p.status}`:''}${timeline?` | ${timeline}`:''}</span></div>
+        <div style="font-size:14px;font-weight:bold;color:#1F1F1F;border-bottom:1px solid #D9D9D9;padding-bottom:3px;margin-bottom:5px;">${p.name}${tag?` <span style="font-size:11px;font-weight:bold;color:#7F7F7F;">[${tag}]</span>`:''} <span style="font-size:12px;font-weight:normal;color:#595959;">— ${ragTxt(p.rag)}${p.status?` | ${stakeholderStatus(p.status)}`:''}${timeline?` | ${timeline}`:''}</span></div>
         ${upd?`<div style="font-size:13px;color:#222222;line-height:1.55;">${prevTag}${upd}</div>`:`<div style="font-size:13px;color:#7F7F7F;font-style:italic;">No update provided this period.</div>`}
         ${blk?`<div style="font-size:13px;color:#222222;line-height:1.5;margin-top:4px;"><b style="color:#C0392B;">Risks / Blockers:</b> ${blk}</div>`:''}
         ${(()=>{
@@ -5320,7 +5321,7 @@ function ComposeUpdate({projects,milestones,items,onClose}:{projects:any[],miles
               <td style="${TD_}white-space:nowrap;overflow:hidden;">${hs(jiraKeyOf(i)||'')}</td>
               <td style="${TD_}overflow:hidden;word-wrap:break-word;"><b>${i.name}</b>${i.vendor_delivery_date?`<div style="font-size:11px;color:#8A6D1F;">Vendor deliverable: ${hs(fmtD(i.vendor_delivery_date))}</div>`:''}</td>
               <td style="${TD_}white-space:nowrap;">${priTxt(i.priority)}</td>
-              <td style="${TD_}overflow:hidden;">${hs(i.status)}</td>
+              <td style="${TD_}overflow:hidden;">${hs(stakeholderStatus(i.status))}</td>
               <td style="${TD_}white-space:nowrap;font-weight:bold;">${i.start_date&&i.end_date?hs(fmtD(i.end_date)):'<span style="color:#7F7F7F;font-weight:normal;">—</span>'}</td>
             </tr>`).join('')}</table>`
           return `${pItems.length?`<div style="font-size:12px;font-weight:bold;color:#595959;margin:8px 0 3px;">Committed (${pItems.length})</div>${sTbl(pItems)}`:''}
