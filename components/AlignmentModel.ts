@@ -90,7 +90,7 @@ export function alignmentModel(inp:AlignInput){
   const fyStart=`${fy-1}-04-01`,fyEnd=`${fy}-03-31`
 
   // ── 1 Initiatives ───────────────────────────────────────────────────────
-  const inits=projects.filter((p:any)=>live(p)&&!p.sustain_quarter&&(!isClosedStatus(p.status)||(p.end_date&&p.end_date>=fyStart&&p.end_date<=fyEnd)))
+  const inits=projects.filter((p:any)=>live(p)&&!p.sustain_quarter&&(!isClosedStatus(p.status)||(()=>{const d=p.end_date||String(p.updated_at||'').slice(0,10);return !!d&&d>=fyStart&&d<=fyEnd})()))
   const storiesOfInit=(p:any)=>items.filter((i:any)=>live(i)&&homeOf('item',i)?.id===p.id)
   const initRows=inits.map((p:any)=>{
     const sts=storiesOfInit(p),u=latest.get(p.id)||null
