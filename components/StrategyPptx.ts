@@ -49,11 +49,11 @@ export async function exportStrategiesPptx({strategies,projects,strategyItems,tr
 // A strategy's slides added to a deck being built elsewhere (the full-plan export)
 // useMain (the full-plan deck, printed from the main area): dates, planning state, team,
 // dependencies and staffing from the main roadmap; only tracks and groups from the strategy
-export function addStrategySlides(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,deps,strategyRoles=[],projectRoles=[],people=[],roles=[],teams=[],keyDates=[],keyDateLinks=[],useMain=false,intakeStages=[],releases=[]}:any,{roadmap=true,budget=true,byTeam=true}:{roadmap?:boolean,budget?:boolean,byTeam?:boolean}={}){
+export function addStrategySlides(pptx:any,strategy:any,{projects,strategyItems,tracks,goals,deps,strategyRoles=[],projectRoles=[],people=[],roles=[],teams=[],keyDates=[],keyDateLinks=[],useMain=false,intakeStages=[],releases=[]}:any,{roadmap=true,budget=true,byTeam=true,withPeople=true}:{roadmap?:boolean,budget?:boolean,byTeam?:boolean,withPeople?:boolean}={}){
   const ctx={projects,strategyItems,tracks,goals,deps,teams,keyDates,keyDateLinks,useMain,projectRoles,strategyRoles,people,roles,intakeStages,releases}
   // byTeam: also the roadmap with teams as the tracks (left out for one team's own roadmap)
   // …and the team view with everyone assigned listed at the end of each row
-  if(roadmap){drawSlide(pptx,strategy,ctx,'tracks');if(byTeam)drawSlide(pptx,strategy,ctx,'teams');drawSlide(pptx,strategy,ctx,'people')}
+  if(roadmap){drawSlide(pptx,strategy,ctx,'tracks');if(byTeam)drawSlide(pptx,strategy,ctx,'teams');if(withPeople)drawSlide(pptx,strategy,ctx,'people')}
   if(budget)drawBudgetSlides(pptx,strategy,{projects,strategyItems,tracks,strategyRoles,projectRoles,people,roles,teams,useMain})
 }
 

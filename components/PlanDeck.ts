@@ -310,13 +310,13 @@ export function planModel(inp:PlanInput){
 const INK='1F2A3C',MUTED='6B7280',CREAM='FDFBF0',ORANGE='E07B2A',HEAD='1F2A3C',SUB='EEF1F5',LINE='D9DEE5'
 export type FullPlanSections={roadmap:boolean,budget:boolean,quarters:boolean,releases:boolean,calendar?:boolean,epics?:boolean,techdebt?:boolean,sprints:boolean,unplanned:boolean,readiness?:boolean}
 
-function titleSlide(pptx:any,title:string,lines:string[]){
+export function titleSlide(pptx:any,title:string,lines:string[]){
   const s=pptx.addSlide();s.background={color:'1F2A3C'}
   s.addShape(pptx.ShapeType.rect,{x:0.6,y:2.55,w:0.12,h:1.6,fill:{color:'C8973A'},line:{color:'C8973A',width:0}})
   s.addText(title,{x:0.95,y:2.4,w:11.5,h:0.9,fontSize:38,bold:true,color:'FFFFFF',fontFace:'Calibri',margin:0})
   s.addText(lines.join('\n'),{x:0.95,y:3.3,w:11.5,h:1.4,fontSize:16,color:'C9D3DF',margin:0,valign:'top'})
 }
-function sectionSlide(pptx:any,n:number,title:string,blurb:string){
+export function sectionSlide(pptx:any,n:number,title:string,blurb:string){
   const s=pptx.addSlide();s.background={color:CREAM}
   s.addShape(pptx.ShapeType.rect,{x:0.25,y:0,w:0.28,h:7.5,fill:{color:'2F3742'},line:{color:'2F3742'}})
   s.addText(String(n).padStart(2,'0'),{x:0.9,y:2.3,w:2,h:1,fontSize:54,bold:true,color:'C8973A',margin:0})
@@ -324,8 +324,8 @@ function sectionSlide(pptx:any,n:number,title:string,blurb:string){
   s.addText(blurb,{x:0.9,y:4.05,w:11,h:0.9,fontSize:15,color:MUTED,margin:0,valign:'top'})
 }
 // A long list as table slides, a set number of rows per slide, grouped with band rows
-type Cell=string|{text:string,color?:string,bold?:boolean}
-function tableSlides(pptx:any,title:string,subtitle:string,header:string[],colW:number[],rows:{group?:string,groupFill?:string,cells:Cell[]}[],boldCol=0,perSlide=17){
+export type Cell=string|{text:string,color?:string,bold?:boolean}
+export function tableSlides(pptx:any,title:string,subtitle:string,header:string[],colW:number[],rows:{group?:string,groupFill?:string,cells:Cell[]}[],boldCol=0,perSlide=17){
   const pages:any[][]=[];let page:any[]=[],last:string|undefined,n=0
   const th=(t:string)=>({text:t,options:{bold:true,color:'FFFFFF',fill:{color:HEAD},fontSize:9,valign:'middle'}})
   for(const r of rows){
