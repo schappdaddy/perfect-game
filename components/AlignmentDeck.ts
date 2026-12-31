@@ -120,7 +120,21 @@ export async function exportAlignmentPptx({model:m,include,fileName}:{model:Alig
   const order=(Object.keys(SECTION_TITLES) as SectionKey[]).filter(k=>include[k])
   const names:Record<SectionKey,string>={initiatives:'Where our initiatives stand',release:`The ${MON} release`,roadmap:'The roadmap',backlog:'Initiative backlog: not on the roadmap yet',schedule:`${m.quarter.label} releases`,decisions:'Decisions we need from you',milestones:'Milestones',intake:'New ideas coming in'}
   const T=(k:SectionKey,t?:string)=>`${String(order.indexOf(k)+1).padStart(2,'0')}  ${t||names[k]}`
-  titleSlide(pptx,`Roadmap alignment · ${MON} ${m.month.slice(0,4)}`,['Retail Technology',order.map((k,i)=>`${i+1}  ${names[k]}`).join('\n'),stamp])
+  titleSlide(pptx,`Roadmap alignment · ${MON} ${m.month.slice(0,4)}`,['Retail Technology',stamp])
+
+  // Agenda: the sections in this deck, numbered as their slides are
+  {
+    const s=frame(pptx,'Agenda',`Roadmap alignment · ${MON} ${m.month.slice(0,4)} · ${sub}`)
+    const BLURB:Record<SectionKey,string>={initiatives:'Status and health of every initiative',release:`What ships in the ${MON} release`,roadmap:'Initiatives over the next three quarters',
+      backlog:'Initiatives waiting for a slot on the roadmap',schedule:"This quarter's releases, month by month",decisions:'What we need you to decide',milestones:'What we hit and what is coming',intake:'New ideas and where they sit'}
+    const n=order.length,top=1.5,rowH=Math.min(0.68,(6.9-top)/Math.max(n,1))
+    order.forEach((k,i)=>{
+      const y=top+i*rowH
+      s.addText(String(i+1).padStart(2,'0'),{x:0.75,y,w:0.9,h:rowH,fontSize:26,bold:true,color:GOLD,margin:0,valign:'middle'})
+      s.addText([{text:names[k],options:{bold:true,fontSize:18,color:INK,breakLine:true}},{text:BLURB[k],options:{fontSize:12,color:MUTED}}],{x:1.7,y,w:11.2,h:rowH,margin:0,valign:'middle'})
+      if(i<n-1)s.addShape(pptx.ShapeType.line,{x:1.7,y:y+rowH,w:11.3,h:0,line:{color:LINE,width:0.5}})
+    })
+  }
 
   // 1 Initiatives
   if(include.initiatives){
