@@ -5174,6 +5174,7 @@ function ComposeUpdate({projects,milestones,items,onClose}:{projects:any[],miles
   const [saving,setSaving]=useState(false)
   const [previewHtml,setPreviewHtml]=useState<string|null>(null)
   const [copied,setCopied]=useState(false)
+  const savedRef=useRef<any>({}) // project_id -> 'update|blockers' already saved this session
 
   useEffect(()=>{(async()=>{
     const{data}=await supabase.from('project_updates').select('*').order('created_at',{ascending:false})
@@ -5190,9 +5191,11 @@ function ComposeUpdate({projects,milestones,items,onClose}:{projects:any[],miles
     const hs=(t:string)=>(t||'').replace(/ /g,'&nbsp;')
     const selected=active.filter(p=>sel.has(p.id))
     // Save new updates for history
-    const inserts=selected.filter(p=>(drafts[p.id]?.update||'').trim()||(drafts[p.id]?.blockers||'').trim())
-      .map(p=>({project_id:p.id,update_text:(drafts[p.id]?.update||'').trim()||null,blockers:(drafts[p.id]?.blockers||'').trim()||null}))
-    if(inserts.length){const{error}=await supabase.from('project_updates').insert(inserts);if(error)alert('Failed to save updates: '+error.message)}
+    // Only save text that changed since the last Generate in this session (Back → Generate again won't duplicate history)
+    const sig=(id:any)=>`${(drafts[id]?.update||'').trim()}|${(drafts[id]?.blockers||'').trim()}`
+    const toSave=selected.filter(p=>((drafts[p.id]?.update||'').trim()||(drafts[p.id]?.blockers||'').trim())&&savedRef.current[p.id]!==sig(p.id))
+    const inserts=toSave.map(p=>({project_id:p.id,update_text:(drafts[p.id]?.update||'').trim()||null,blockers:(drafts[p.id]?.blockers||'').trim()||null}))
+    if(inserts.length){const{error}=await supabase.from('project_updates').insert(inserts);if(error)alert('Failed to save updates: '+error.message);else toSave.forEach(p=>{savedRef.current[p.id]=sig(p.id)})}
     // Build email HTML — deliberately plain "typed in Outlook + pasted Excel tables" styling
     const today=new Date().toLocaleDateString('default',{month:'long',day:'numeric',year:'numeric'})
     const g=selected.filter(p=>p.rag==='Green').length,a=selected.filter(p=>p.rag==='Amber').length,r=selected.filter(p=>p.rag==='Red').length
@@ -5294,7 +5297,10 @@ function ComposeUpdate({projects,milestones,items,onClose}:{projects:any[],miles
 
     const projBlock=(p:any,tag?:string)=>{
       const d=drafts[p.id]||{}
-      const upd=(d.update||'').trim()||(last[p.id]?.update_text||'')
+      const fresh=(d.update||'').trim()
+      const prev=!fresh&&last[p.id]?.update_text?last[p.id]:null
+      const upd=fresh||(prev?.update_text||'')
+      const prevTag=prev?`<span style="font-size:11px;color:#7F7F7F;font-style:italic;">(no change since ${hs(new Date(prev.created_at).toLocaleDateString('default',{month:'short',day:'numeric'}))}) </span>`:''
       const blk=(d.blockers||'').trim()
       const pItems=items.filter((i:any)=>i.parent_project===p.name&&i.start_date&&i.end_date&&!ITEM_TERMINAL.includes(i.status))
         .sort((a:any,b:any)=>(a.end_date<b.end_date?-1:a.end_date>b.end_date?1:0))
@@ -5303,7 +5309,7 @@ function ComposeUpdate({projects,milestones,items,onClose}:{projects:any[],miles
       const timeline=p.ongoing?`${p.start_date?hs(fmtD(p.start_date))+' – ':''}Ongoing ∞`:(p.start_date&&p.end_date?`${hs(fmtD(p.start_date))} – ${hs(fmtD(p.end_date))}`:'')
       return `<div style="margin:0 0 18px;">
         <div style="font-size:14px;font-weight:bold;color:#1F1F1F;border-bottom:1px solid #D9D9D9;padding-bottom:3px;margin-bottom:5px;">${p.name}${tag?` <span style="font-size:11px;font-weight:bold;color:#7F7F7F;">[${tag}]</span>`:''} <span style="font-size:12px;font-weight:normal;color:#595959;">— ${ragTxt(p.rag)}${p.status?` | ${p.status}`:''}${timeline?` | ${timeline}`:''}</span></div>
-        ${upd?`<div style="font-size:13px;color:#222222;line-height:1.55;">${upd}</div>`:`<div style="font-size:13px;color:#7F7F7F;font-style:italic;">No update provided this period.</div>`}
+        ${upd?`<div style="font-size:13px;color:#222222;line-height:1.55;">${prevTag}${upd}</div>`:`<div style="font-size:13px;color:#7F7F7F;font-style:italic;">No update provided this period.</div>`}
         ${blk?`<div style="font-size:13px;color:#222222;line-height:1.5;margin-top:4px;"><b style="color:#C0392B;">Risks / Blockers:</b> ${blk}</div>`:''}
         ${(()=>{
           const sTbl=(rows:any[])=>`<table cellspacing="0" style="border-collapse:collapse;width:100%;table-layout:fixed;margin-top:2px;">
@@ -5427,9 +5433,25 @@ function ComposeUpdate({projects,milestones,items,onClose}:{projects:any[],miles
   )
 }
 
-function Stakeholder({items,projects,milestones}:{items:any[],projects:any[],milestones:any[]}) {
+function Stakeholder({items,projects,milestones,setItems,setProjects}:{items:any[],projects:any[],milestones:any[],setItems:any,setProjects:any}) {
   const [composing,setComposing]=useState(false)
-  const [fl,setFl]=useState({})
+  // Toggle the stakeholder audience on an item or initiative, keeping any dev flag
+  async function toggleStk(x:any,table:'items'|'projects'){
+    const aud=x.flagged?(x.flag_audience||'both'):null
+    const on=aud==='stakeholder'||aud==='both'
+    const next=on?(aud==='both'?{flagged:true,flag_audience:'dev'}:{flagged:false,flag_audience:null})
+      :(aud==='dev'?{flagged:true,flag_audience:'both'}:{flagged:true,flag_audience:'stakeholder'})
+    const set=table==='items'?setItems:setProjects
+    set((prev:any[])=>prev.map(r=>r.id===x.id?{...r,...next}:r))
+    const{error}=await supabase.from(table).update(next).eq('id',x.id)
+    if(error){set((prev:any[])=>prev.map(r=>r.id===x.id?{...r,flagged:x.flagged,flag_audience:x.flag_audience}:r));alert('Failed to save flag: '+error.message)}
+  }
+  const flagBtn=(x:any,table:'items'|'projects',size=16)=>(
+    <button onClick={()=>toggleStk(x,table)} title={flagStk(x)?'Flagged for stakeholders: click to unflag':'Flag for stakeholder discussion'}
+      style={{background:'none',border:'none',cursor:'pointer',fontSize:size,opacity:flagStk(x)?1:0.25}}>🚩</button>)
+  const fmtShort=(d?:string)=>d?new Date(d+'T12:00:00').toLocaleDateString('default',{month:'short',day:'numeric',year:'numeric'}):''
+  const span=(p:any)=>p.ongoing?(p.start_date?`${fmtShort(p.start_date)} → ongoing`:'Ongoing'):(p.start_date&&p.end_date?`${fmtShort(p.start_date)} → ${fmtShort(p.end_date)}`:p.end_date?`Due ${fmtShort(p.end_date)}`:'No dates')
+  const activeProjects=projects.filter(p=>!isClosed(p))
   const p1=items.filter(i=>i.priority==='P1'&&!ITEM_TERMINAL.includes(i.status))
   const p2=items.filter(i=>i.priority==='P2'&&!ITEM_TERMINAL.includes(i.status))
   const bl=items.filter(i=>i.priority!=='P1'&&i.priority!=='P2'&&!ITEM_TERMINAL.includes(i.status)&&!(i.start_date&&i.end_date))
@@ -5444,13 +5466,13 @@ function Stakeholder({items,projects,milestones}:{items:any[],projects:any[],mil
           <div style={{fontSize:22,fontWeight:700,color:'#F4F6F8',marginBottom:4}}>Retail Technology — Program Status</div>
           <button onClick={()=>setComposing(true)} style={{marginLeft:'auto',background:'#C8973A',border:'none',borderRadius:6,color:'#0D1B2A',fontSize:12,fontWeight:700,padding:'8px 16px',cursor:'pointer'}}>✉ Compose Update</button>
         </div>
-        <div style={{fontSize:13,color:'#7A8FA6'}}>Read-only · Flag items for discussion</div>
+        <div style={{fontSize:13,color:'#7A8FA6'}}>Flag items and initiatives for stakeholder discussion</div>
         {composing&&<ComposeUpdate projects={projects} milestones={milestones} items={items} onClose={()=>setComposing(false)}/>}
       </div>
 
       {/* Stats */}
       <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:12,marginBottom:24}}>
-        {([['P1 Active',p1.length,'#C00000'],['P2 Active',p2.length,'#D4820A'],['Initiatives',projects.length,'#2E86AB'],['For Discussion',disc.length,'#C8973A']] as [string,number,string][]).map(([label,val,color])=>(
+        {([['P1 Active',p1.length,'#C00000'],['P2 Active',p2.length,'#D4820A'],['Active Initiatives',activeProjects.length,'#2E86AB'],['For Discussion',disc.length,'#C8973A']] as [string,number,string][]).map(([label,val,color])=>(
           <div key={label} style={{background:'#162436',border:'1px solid #243447',borderRadius:10,padding:'16px 20px'}}>
             <div style={{fontSize:28,fontWeight:700,color,lineHeight:1}}>{val}</div>
             <div style={{fontSize:12,color:'#7A8FA6',marginTop:4}}>{label}</div>
@@ -5471,9 +5493,10 @@ function Stakeholder({items,projects,milestones}:{items:any[],projects:any[],mil
                 <span style={{background:pclr.bg,color:'#fff',padding:'2px 8px',borderRadius:4,fontSize:11,fontWeight:700}}>{project.priority}</span>
                 <div style={{flex:1}}>
                   <div style={{fontSize:13,fontWeight:600,color:'#F4F6F8'}}>{project.name}</div>
-                  <div style={{fontSize:11,color:'#7A8FA6'}}>{project.status} · {teamShort(project.team)||'—'} · {project.start_date} → {project.end_date}</div>
+                  <div style={{fontSize:11,color:'#7A8FA6'}}>{project.status} · {teamShort(project.team)||'—'} · {span(project)}</div>
                 </div>
                 <span style={{fontSize:11,color:ragColor,fontWeight:700}}>{project.rag}</span>
+                {flagBtn(project,'projects')}
               </div>
             )
           })}
@@ -5484,8 +5507,8 @@ function Stakeholder({items,projects,milestones}:{items:any[],projects:any[],mil
       {[...p1,...p2].map(item=>(
         <div key={item.id} style={{background:item.priority==='P1'?'#2D1515':'#2D1E0A',border:`1px solid ${(item.priority==='P1'?'#C00000':'#D4820A')}44`,borderRadius:8,padding:'12px 16px',marginBottom:8,display:'flex',alignItems:'center',gap:12}}>
           <span style={{background:pc(item.priority).bg,color:'#fff',padding:'2px 8px',borderRadius:4,fontSize:11,fontWeight:700}}>{item.priority}</span>
-          <div style={{flex:1}}><div style={{fontSize:13,fontWeight:600,color:'#F4F6F8'}}>{rt(item.request_type)} {item.name}</div><div style={{fontSize:11,color:'#7A8FA6'}}>{item.item_id} · {item.swimlane} · {item.status}</div></div>
-          <button onClick={()=>setFl(p=>({...p,[item.id]:!p[item.id]}))} style={{background:'none',border:'none',cursor:'pointer',fontSize:18,opacity:fl[item.id]||item.flagged?1:0.3}}>🚩</button>
+          <div style={{flex:1}}><div style={{fontSize:13,fontWeight:600,color:'#F4F6F8'}}>{rt(item.request_type)} {item.name}</div><div style={{fontSize:11,color:'#7A8FA6',display:'flex',alignItems:'center',gap:6}}><JiraChip kind="item" x={item} size={10}/>{[item.parent_project,item.swimlane,item.status].filter(Boolean).join(' · ')}</div></div>
+          {flagBtn(item,'items',18)}
         </div>
       ))}
 
@@ -5494,13 +5517,13 @@ function Stakeholder({items,projects,milestones}:{items:any[],projects:any[],mil
         <div key={item.id} style={{background:'#162436',border:'1px solid #243447',borderRadius:8,padding:'10px 16px',marginBottom:6,display:'flex',alignItems:'center',gap:12}}>
           <span style={{fontSize:11,color:'#7A8FA6',width:20,textAlign:'center' as const}}>{idx+1}</span>
           <span style={{background:pc(item.priority).bg,color:'#fff',padding:'2px 8px',borderRadius:4,fontSize:11,fontWeight:700}}>{item.priority}</span>
-          <div style={{flex:1}}><div style={{fontSize:13,color:'#F4F6F8'}}>{item.name}</div><div style={{fontSize:11,color:'#7A8FA6'}}>{item.item_id} · {item.swimlane} · {item.team}</div></div>
+          <div style={{flex:1}}><div style={{fontSize:13,color:'#F4F6F8'}}>{item.name}</div><div style={{fontSize:11,color:'#7A8FA6',display:'flex',alignItems:'center',gap:6}}><JiraChip kind="item" x={item} size={10}/>{[item.parent_project,item.swimlane,teamShort(item.team)].filter(Boolean).join(' · ')}</div></div>
           <span style={{fontSize:11,color:sc(item.status)}}>{item.status}</span>
-          <button onClick={()=>setFl(p=>({...p,[item.id]:!p[item.id]}))} style={{background:'none',border:'none',cursor:'pointer',fontSize:16,opacity:fl[item.id]?1:0.25}}>🚩</button>
+          {flagBtn(item,'items')}
         </div>
       ))}
 
-      {disc.length>0&&(
+      {(disc.length>0||projects.some((p:any)=>flagStk(p)&&!PROJECT_TERMINAL.includes(p.status)))&&(
         <>
           {(()=>{
             const fp=projects.filter((p:any)=>flagStk(p)&&!PROJECT_TERMINAL.includes(p.status))
@@ -5515,16 +5538,21 @@ function Stakeholder({items,projects,milestones}:{items:any[],projects:any[],mil
                     <div style={{fontSize:13,color:'#F4F6F8',fontWeight:700}}>{p.name} <span style={{fontSize:11,fontWeight:400,color:'#7A8FA6'}}>· {p.status} · {p.rag||'—'}</span></div>
                     {p.flag_notes&&<div style={{fontSize:11,color:'#C8C8D4',marginTop:3,whiteSpace:'pre-wrap' as const,lineHeight:1.5}}>{p.flag_notes}</div>}
                   </div>
+                  {flagBtn(p,'projects',14)}
                 </div>
               ))}
               </>
             )
           })()}
-          <div style={{fontSize:13,fontWeight:700,color:'#C8973A',letterSpacing:1,marginBottom:10,marginTop:20}}>🚩 FLAGGED FOR DISCUSSION</div>
+          {disc.length>0&&<div style={{fontSize:13,fontWeight:700,color:'#C8973A',letterSpacing:1,marginBottom:10,marginTop:20}}>🚩 FLAGGED FOR DISCUSSION</div>}
           {disc.map(item=>(
-            <div key={item.id} style={{background:'rgba(200,151,58,0.1)',border:'1px solid rgba(200,151,58,0.3)',borderRadius:8,padding:'10px 16px',marginBottom:6}}>
-              <div style={{fontSize:13,color:'#F4F6F8'}}>{item.name}</div>
-              <div style={{fontSize:11,color:'#7A8FA6'}}>{item.item_id} · {item.priority}</div>
+            <div key={item.id} style={{background:'rgba(200,151,58,0.1)',border:'1px solid rgba(200,151,58,0.3)',borderRadius:8,padding:'10px 16px',marginBottom:6,display:'flex',alignItems:'flex-start',gap:12}}>
+              <div style={{flex:1}}>
+                <div style={{fontSize:13,color:'#F4F6F8'}}>{item.name}</div>
+                <div style={{fontSize:11,color:'#7A8FA6',display:'flex',alignItems:'center',gap:6}}><JiraChip kind="item" x={item} size={10}/>{[item.priority,item.parent_project].filter(Boolean).join(' · ')}</div>
+                {item.notes&&<div style={{fontSize:11,color:'#C8C8D4',marginTop:3,whiteSpace:'pre-wrap' as const,lineHeight:1.5}}>{item.notes}</div>}
+              </div>
+              {flagBtn(item,'items',14)}
             </div>
           ))}
         </>
@@ -9895,7 +9923,7 @@ useEffect(()=>{
         {canAssistant(me)&&<Assistant open={asstOpen} setOpen={setAsstOpen} seed={asstSeed} setSeed={setAsstSeed} items={items} setItems={setItems} projects={projects} setProjects={setProjects} milestones={milestones} tasks={tasks} setTasks={setTasks} ccrs={ccrs} setCcrs={setCcrs} ccrItems={ccrItems} setCcrItems={setCcrItems} space={space}
           epics={epics} setEpics={setEpics} strategies={strategies} tracks={tracks} setTracks={setTracks} goals={trackGoals} setGoals={setTrackGoals} deps={projectDeps} setDeps={setProjectDeps}
           strategyItems={strategyItems} setStrategyItems={setStrategyItems}/>}
-        {activeTab==='stakeholder'&&<Stakeholder items={sItems} projects={sProjects} milestones={sMilestones}/>}
+        {activeTab==='stakeholder'&&<Stakeholder items={sItems} setItems={setSItems} projects={sProjects} setProjects={setSProjects} milestones={sMilestones}/>}
         {activeTab==='done'&&<DoneTab items={dItems} setItems={setDItems} projects={dProjects} setProjects={setDProjects} epics={epics.filter(inSpace)} setEpics={setEpics} ccrs={ccrs} ccrItems={ccrItems} space={space}/>}
         {activeTab==='budget'&&<BudgetTab roles={roles} setRoles={setRoles} people={people} setPeople={setPeople} projects={sProjects} setProjects={setSProjects} items={sItems} projectRoles={projectRoles} setProjectRoles={setProjectRoles} itemAssignments={itemAssignments} qBudgets={qBudgets} setQBudgets={setQBudgets} onOpenProject={(p:any)=>{setSelectedProject(p);setActiveTab('projects')}}/>}
         {activeTab==='sprints'&&<SprintsTab releases={releases} items={sItems} setItems={setSItems} epics={lEpics.filter(inSpace)} setEpics={setLEpics} projects={sProjects} projectRoles={projectRoles} people={people} setPeople={setPeople} roles={roles} sprints={sprints} setSprints={setSprints} itemAssignments={itemAssignments} setItemAssignments={setItemAssignments}/>}
