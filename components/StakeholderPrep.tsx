@@ -5,13 +5,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { alignmentModel, defaultMonth, SECTION_KEYS, SECTION_TITLES, fmtDate, deployedStatus, type SectionKey } from './AlignmentModel'
-import { addMonths, monthKeyOf, fmtMonthKey, releaseText, releaseOf, releaseEndFields, QuarterSelect, ReleaseSelect } from './Releases'
+import { addMonths, monthKeyOf, fmtMonthKey, releaseText, releaseOf, releaseEndFields, releaseOptions, QuarterSelect, ReleaseSelect } from './Releases'
 import { setEpicRelease } from './BacklogEpics'
 import { useMilestoneTypes } from './MilestoneTypes'
 import { useIntakeStages } from './Intake'
 import { useKeyDates } from './KeyDates'
 import { JiraChip } from './JiraLink'
-import { InlineText } from './InlineEdit'
+import { InlineText, InlineSelect, InlineDate, InlineEditStyles } from './InlineEdit'
+import { INITIATIVE_STATUSES } from './WorkTypes'
 
 const C={card:'#162436',line:'#243447',muted:'#7A8FA6',text:'#F4F6F8',gold:'#C8973A',deep:'#0D1B2A'}
 const RAG:any={Red:'#E74C3C',Amber:'#E8B95A',Green:'#27AE60'}
@@ -112,19 +113,30 @@ export default function StakeholderPrep({items,setItems,projects,setProjects,epi
   const more=(id:string,n:number,label:string)=>n>0&&<button onClick={()=>toggle(id)} style={{background:'none',border:'none',color:C.gold,fontSize:11.5,fontWeight:700,cursor:'pointer',padding:'6px 0'}}>{open[id]?'▾ Hide':'▸ Show'} {label} ({n})</button>
 
   // Initiatives table, grouped by status
+  // Initiatives table: every field the deck shows can be corrected here
+  const ed={background:'none',border:'none',color:'inherit',font:'inherit',padding:0,cursor:'pointer'}
   const initTable=m.initRows.flatMap((r,ix)=>{
-    const out:any[]=[]
-    if(ix===0||m.initRows[ix-1].group!==r.group)out.push(groupRow(r.group,8))
-    out.push(<tr key={r.p.id}>
-      <td style={{...td,fontWeight:700}}><span style={{display:'inline-block',width:8,height:8,borderRadius:2,background:r.p.color||'#3A4A5E',marginRight:6}}/>{r.p.name}{r.proposed&&<span style={{fontSize:9.5,fontWeight:800,color:'#E8B95A',marginLeft:6}}>PROPOSED</span>}</td>
-      <td style={td}><JiraChip kind="project" x={r.p} size={10}/></td>
-      <td style={{...td,color:C.muted}}>{r.team}</td>
-      <td style={{...td,color:RAG[r.rag]||C.muted,fontWeight:800}}>{r.rag||'—'}</td>
-      <td style={{...td,color:C.muted,whiteSpace:'nowrap'}}>{r.timeline||'No dates'}</td>
-      <td style={{...td,color:C.muted,whiteSpace:'nowrap'}}>{r.goLive?fmtMonthKey(r.goLive):''}</td>
+    const out:any[]=[],p=r.p,up=(f:any)=>save('project',p,f)
+    if(ix===0||m.initRows[ix-1].group!==r.group)out.push(groupRow(r.group,11))
+    out.push(<tr key={p.id}>
+      <td style={{...td,fontWeight:700,minWidth:200}}>
+        <span style={{display:'inline-block',width:8,height:8,borderRadius:2,background:p.color||'#3A4A5E',marginRight:6}}/>{p.name}
+        <button onClick={()=>up({planning_state:r.proposed?'planned':'proposed'})} title={r.proposed?'Proposed: click to mark as planned (committed)':'Planned: click to mark as proposed'}
+          style={{...ed,fontSize:9.5,fontWeight:800,marginLeft:6,color:r.proposed?'#E8B95A':'#3A4A5E'}}>{r.proposed?'PROPOSED':'planned'}</button>
+        <div style={{fontWeight:400}}><InlineText value={p.description||''} width={260} placeholder="One line on what it is" title="Description: shown under the name in the deck" onSave={v=>up({description:v})}>
+          {r.desc?<span style={{fontSize:11,color:C.muted}}>{r.desc}</span>:<span style={{fontSize:11,color:'#5B6B7E',fontStyle:'italic'}}>+ description</span>}</InlineText></div>
+      </td>
+      <td style={td}><JiraChip kind="project" x={p} size={10}/></td>
+      <td style={{...td,color:C.muted}}><InlineSelect value={p.team||''} options={[{value:'',label:'—'},...(ctx.teams||[]).map((t:string)=>({value:t,label:t}))]} onChange={v=>up({team:v||null})}>{r.team||'—'}</InlineSelect></td>
+      <td style={{...td,color:C.muted}}><InlineSelect value={p.priority||''} options={[{value:'',label:'—'},'P1','P2','P3','P4']} onChange={v=>up({priority:v||null})}>{p.priority||'—'}</InlineSelect></td>
+      <td style={{...td,color:stClr(p.status),fontWeight:700,whiteSpace:'nowrap'}}><InlineSelect value={p.status||''} options={INITIATIVE_STATUSES} onChange={v=>v&&up({status:v})}>{p.status||'—'}</InlineSelect></td>
+      <td style={{...td,color:RAG[r.rag]||C.muted,fontWeight:800}}><InlineSelect value={p.rag||''} options={[{value:'',label:'—'},'Green','Amber','Red']} onChange={v=>up({rag:v||null})}>{r.rag||'—'}</InlineSelect></td>
+      <td style={{...td,color:C.muted,whiteSpace:'nowrap'}}><InlineDate value={p.start_date} empty="start" onSave={v=>up({start_date:v})}/></td>
+      <td style={{...td,color:C.muted,whiteSpace:'nowrap'}}>{p.ongoing?'ongoing':<InlineDate value={p.end_date} empty="end" onSave={v=>up({end_date:v})}/>}</td>
+      <td style={{...td,color:C.muted,whiteSpace:'nowrap'}}><InlineSelect value={p.release_month||''} options={releaseOptions(releases,p.release_month)} onChange={v=>up({release_month:v||null})}>{r.goLive?fmtMonthKey(r.goLive):'—'}</InlineSelect></td>
       <td style={{...td,color:C.muted}}>{r.progress.n?`${r.progress.done}/${r.progress.n}`:''}</td>
-      <td style={{...td,maxWidth:300}}>
-        <InlineText value="" width={280} placeholder="This month's update…" title="Add this month's update (also used by Compose email)" onSave={v=>addUpdate(r.p,v)}>
+      <td style={{...td,maxWidth:280}}>
+        <InlineText value="" width={260} placeholder="This month's update…" title="Add this month's update (also used by Compose email)" onSave={v=>addUpdate(p,v)}>
           {r.update?<span style={{fontSize:11.5,color:'#C8C8D4'}}><span style={{color:C.muted}}>{fmtDate(String(r.update.created_at).slice(0,10))}:</span> {r.update.update_text}</span>
             :<span style={{fontSize:11.5,color:'#5B6B7E',fontStyle:'italic'}}>+ add update</span>}
         </InlineText>
@@ -142,7 +154,7 @@ export default function StakeholderPrep({items,setItems,projects,setProjects,epi
       <div style={{display:'flex',alignItems:'center',gap:12,flexWrap:'wrap' as const,marginBottom:16}}>
         <div>
           <div style={{fontSize:22,fontWeight:800,color:C.text}}>Stakeholder prep</div>
-          <div style={{fontSize:12.5,color:C.muted}}>Review each section, then download the alignment deck or compose the email.</div>
+          <div style={{fontSize:12.5,color:C.muted}}>Review and correct each section (click any value to change it), then download the alignment deck or compose the email.</div><InlineEditStyles/>
         </div>
         <div style={{marginLeft:'auto',display:'flex',alignItems:'center',gap:8}}>
           <span style={{fontSize:11,fontWeight:800,color:C.muted,letterSpacing:0.6}}>MONTH</span>
@@ -159,7 +171,7 @@ export default function StakeholderPrep({items,setItems,projects,setProjects,epi
           <Stat label="Active initiatives" val={m.initSummary.active}/><Stat label="Red" val={m.initSummary.red} color={RAG.Red}/><Stat label="Amber" val={m.initSummary.amber} color={RAG.Amber}/>
           <Stat label="Green" val={m.initSummary.green} color={RAG.Green}/><Stat label="Proposed" val={m.initSummary.proposed} color="#E8B95A"/><Stat label={`Done in FY${String(m.fy).slice(-2)}`} val={m.initSummary.doneFy} color="#2ECC71"/>
         </div>
-        <div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse'}}><thead><tr>{['Initiative','Jira','Team','RAG','Timeline','Go-live','Stories done','Latest update'].map(h=><th key={h} style={th}>{h}</th>)}</tr></thead><tbody>{initTable}</tbody></table></div>
+        <div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse'}}><thead><tr>{['Initiative','Jira','Team','Pri','Status','RAG','Start','End','Go-live','Stories done','Latest update'].map(h=><th key={h} style={th}>{h}</th>)}</tr></thead><tbody>{initTable}</tbody></table></div>
       </Sec>
 
       <Sec include={include} setInclude={setInclude} k="release" title={`${R.label} review`}>
