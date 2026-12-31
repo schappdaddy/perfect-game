@@ -53,17 +53,21 @@ function bar(pptx:any,s:any,x:number,y:number,w:number,parts:[number,string][],t
   for(const[n,c] of parts){if(!n||!total)continue;const bw=w*n/total;s.addShape(pptx.ShapeType.rect,{x:bx,y,w:bw,h:0.16,fill:{color:c},line:{color:c,width:0}});bx+=bw}
 }
 // A readable table: few columns, larger type, group bands, a set number of rows a slide
-function table(pptx:any,title:string,sub:string,header:string[],colW:number[],rows:{group?:string,cells:any[]}[],per=9){
+// A readable table: few columns, larger type, group bands, a set number of rows a slide.
+// first: draws something above the table on the first slide (which then holds firstPer rows from y0)
+function table(pptx:any,title:string,sub:string,header:string[],colW:number[],rows:{group?:string,cells:any[]}[],per=9,first?:{draw:(s:any)=>void,y:number,per:number}){
   const pages:any[][]=[];let page:any[]=[],last:string|undefined,n=0
+  const cap=()=>pages.length===0&&first?first.per:per
   for(const r of rows){
-    if(n>=per){pages.push(page);page=[];n=0;last=undefined}
+    if(n>=cap()){pages.push(page);page=[];n=0;last=undefined}
     if(r.group!==undefined&&r.group!==last){page.push([{text:r.group,options:{colspan:header.length,bold:true,color:INK,fill:{color:SUB},fontSize:11}}]);last=r.group}
     page.push(r.cells.map(c=>typeof c==='string'?{text:c,options:{fontSize:11,color:INK}}:c));n++
   }
-  if(page.length)pages.push(page)
+  if(page.length||!pages.length)pages.push(page)
   pages.forEach((p,ix)=>{
     const s=frame(pptx,title,sub+(pages.length>1?` · ${ix+1} of ${pages.length}`:''))
-    s.addTable([header.map(t=>({text:t,options:{bold:true,color:'FFFFFF',fill:{color:BAR},fontSize:11}})),...p],{x:0.75,y:1.35,colW,border:{type:'solid',pt:0.5,color:LINE},fontFace:'Calibri',margin:[4,6,4,6],valign:'middle'})
+    if(ix===0&&first)first.draw(s)
+    if(p.length)s.addTable([header.map(t=>({text:t,options:{bold:true,color:'FFFFFF',fill:{color:BAR},fontSize:11}})),...p],{x:0.75,y:ix===0&&first?first.y:1.35,colW,border:{type:'solid',pt:0.5,color:LINE},fontFace:'Calibri',margin:[4,6,4,6],valign:'middle'})
   })
 }
 const nameCell=(name:string,desc:string,tag?:string)=>({text:[{text:name,options:{bold:true,color:INK,fontSize:11.5,breakLine:!!desc||!!tag}},...(tag?[{text:tag,options:{bold:true,color:AMBERC,fontSize:8.5,breakLine:!!desc}}]:[]),...(desc?[{text:desc,options:{color:MUTED,fontSize:9.5}}]:[])],options:{}})
@@ -121,19 +125,22 @@ export async function exportAlignmentPptx({model:m,include,fileName}:{model:Alig
   // 1 Initiatives
   if(include.initiatives){
     const S=m.initSummary,FY=`FY${String(m.fy).slice(-2)}`
-    const s=frame(pptx,T('initiatives'),`${S.active} active · ${S.doneFy} delivered in ${FY} · ${sub}`)
-    tiles(pptx,s,1.4,[['Active',S.active],['On track',S.green,GREEN],['At risk',S.amber,AMBERC],['Off track',S.red,RED],['Proposed',S.proposed,ORANGE],[`Delivered in ${FY}`,S.doneFy,GREEN]])
-    const watch=m.initRows.filter(r=>!r.closed&&(r.rag==='Red'||r.rag==='Amber'))
-    panel(pptx,s,0.75,2.65,6.05,4.3,'Needs attention',watch.map(r=>({t:`${r.rag==='Red'?'●':'◐'}  ${r.p.name} · ${HEALTH[r.rag].t}`,c:HEALTH[r.rag].c,b:true,sub:tr(r.update?.blockers||r.update?.update_text||r.desc||'',95)})),'Everything is on track.')
-    const going=m.initRows.filter(r=>!r.closed&&r.goLive&&r.goLive>=m.month).sort((a,b)=>String(a.goLive).localeCompare(String(b.goLive)))
-    panel(pptx,s,7.0,2.65,6.05,4.3,'Going live next',going.map(r=>({t:`${fmtMonthKey(r.goLive!)}  ·  ${r.p.name}`,b:true,sub:tr(r.desc,95)||undefined})),'No go-lives scheduled.')
+    // One slide: a status strip, then every initiative
+    const strip=(sl:any)=>{
+      const chips:[string,number,string][]=[['active',S.active,INK],['on track',S.green,GREEN],['at risk',S.amber,AMBERC],['off track',S.red,RED],['proposed',S.proposed,ORANGE],[`delivered in ${FY}`,S.doneFy,GREEN]]
+      const W=12.3,GAP=0.12,w=(W-GAP*(chips.length-1))/chips.length
+      chips.forEach(([l,v,c],i)=>{const x=0.75+i*(w+GAP)
+        sl.addShape(pptx.ShapeType.rect,{x,y:1.3,w,h:0.55,fill:{color:'FFFFFF'},line:{color:LINE,width:0.75}})
+        sl.addShape(pptx.ShapeType.rect,{x,y:1.3,w:0.06,h:0.55,fill:{color:c},line:{color:c,width:0}})
+        sl.addText([{text:String(v),options:{bold:true,fontSize:20,color:c}},{text:`  ${l}`,options:{fontSize:11,color:MUTED}}],{x:x+0.16,y:1.3,w:w-0.2,h:0.55,margin:0,valign:'middle'})})
+    }
     const order3=(r:any)=>r.closed||stakeholderStatus(r.status)==='Done'?2:['Backlog','Ready'].includes(r.status)?1:0
     const grp=(r:any)=>[`In delivery`,'Planned, not started',`Delivered in ${FY}`][order3(r)]
     const rows=[...m.initRows].sort((a,b)=>order3(a)-order3(b))
-    table(pptx,T('initiatives','All initiatives'),sub,['Initiative','Team','Status','Health','Timeline','Latest'],[4.1,0.9,1.5,1.1,1.6,3.1],
+    table(pptx,T('initiatives'),`${S.active} active · ${S.doneFy} delivered in ${FY} · ${sub}`,['Initiative','Team','Status','Health','Timeline','Go-live','Latest'],[3.9,0.7,1.3,1.0,1.5,0.9,3.0],
       rows.map(r=>{const h=HEALTH[r.rag];const tl=r.p.ongoing?`${monYY(r.p.start_date)} → ongoing`:r.p.start_date&&r.p.end_date?`${monYY(r.p.start_date)} – ${monYY(r.p.end_date)}`:'To be scheduled'
-        return{group:grp(r),cells:[nameCell(r.p.name,tr(r.desc,90),r.proposed?'PROPOSED':''),r.team,stakeholderStatus(r.status),h?{text:h.t,options:{bold:true,color:h.c,fontSize:11}}:{text:'—',options:{color:MUTED,fontSize:11}},
-          tl,{text:tr(r.update?.update_text||'',110),options:{fontSize:9.5,color:INK}}]}}),8)
+        return{group:grp(r),cells:[nameCell(r.p.name,tr(r.desc,85),r.proposed?'PROPOSED':''),r.team,r.closed?'Delivered':stakeholderStatus(r.status),h?{text:h.t,options:{bold:true,color:h.c,fontSize:11}}:{text:'—',options:{color:MUTED,fontSize:11}},
+          tl,r.goLive&&!r.closed?monYY(r.goLive+'-01'):'',{text:tr(r.update?.blockers?`${r.update.update_text||''} Blocker: ${r.update.blockers}`:r.update?.update_text||'',110),options:{fontSize:9.5,color:INK}}]}}),9,{draw:strip,y:2.0,per:7})
   }
 
   // 2 The month's release
